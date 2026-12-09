@@ -1,0 +1,18 @@
+version: "1.0"
+
+# Security Exception Registry
+# Every exception MUST specify:
+#   - id: Vulnerability / Rule / CVE identifier
+#   - tool: semgrep | trivy-sca | trivy-image | gitleaks | owasp-zap
+#   - component: File path, package name, or endpoint substring
+#   - justification: Clear technical reason why risk is mitigated or accepted
+#   - expiration_date: YYYY-MM-DD (expired entries are automatically rejected)
+#   - reviewer: Responsible engineer or security reviewer
+
+exceptions:
+  - id: "EXAMPLE-2026-0001"
+    tool: "owasp-zap"
+    component: "/metrics"
+    justification: "Prometheus metrics endpoint is only exposed on internal Docker network in production."
+    expiration_date: "2027-12-31"
+    reviewer: "secops-lead@webmail.local"

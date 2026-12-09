@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ message.subject }} — Integrated Webmail{% endblock %}
+{% block content %}
+<div class="mail-layout">
+  <aside class="sidebar">
+    <a href="/compose" class="btn btn-primary full-width">Compose</a>
+    <nav class="folder-nav">
+      <a href="/inbox" class="folder-link">Inbox {% if unread_count > 0 %}<span class="pill">{{ unread_count }}</span>{% endif %}</a>
+      <a href="/sent" class="folder-link">Sent</a>
+      <a href="/drafts" class="folder-link">Drafts</a>
+      <a href="/trash" class="folder-link">Trash</a>
+    </nav>
+  </aside>
+
+  <article class="mail-pane message-detail">
+    <div class="pane-header">
+      <h1>{{ message.subject }}</h1>
+      <div class="actions">
+        <a href="/compose?to={{ message.sender_email }}&amp;subject=Re: {{ message.subject }}" class="btn btn-secondary">Reply</a>
+        {% if message.folder != 'trash' %}
+        <form method="post" action="/messages/{{ message.id }}/delete" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-danger">Move to Trash</button>
+        </form>
+        {% else %}
+        <form method="post" action="/messages/{{ message.id }}/restore" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-secondary">Restore</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="message-meta">
+      <div><strong>From:</strong> {{ message.sender_email }}</div>
+      <div><strong>To:</strong> {{ message.recipient_email }}</div>
+      <div><strong>Date:</strong> {{ message.created_at }}</div>
+    </div>
+    <pre class="message-body">{{ message.body }}</pre>
+  </article>
+</div>
+{% endblock %}

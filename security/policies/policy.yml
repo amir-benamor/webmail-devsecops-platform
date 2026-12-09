@@ -1,0 +1,25 @@
+version: "1.0"
+default_action: "allow"
+
+# Configurable security gate actions by normalized severity:
+#   block            -> pipeline exits non-zero and prevents deployment
+#   require_approval -> blocks automated deploy unless manual approval env/flag is set
+#   warn             -> allows deployment with warning annotation and report entry
+#   allow            -> records finding and allows deployment
+severity_actions:
+  CRITICAL: "block"
+  HIGH: "block"
+  MEDIUM: "warn"
+  LOW: "allow"
+  INFO: "allow"
+
+# Secret findings are always elevated to CRITICAL unless matched by a valid, unexpired exception.
+secrets_policy:
+  action: "block"
+  treat_as_severity: "CRITICAL"
+  redact_values: true
+
+# Optional maximum count thresholds before overriding warn -> block
+thresholds:
+  max_medium_before_block: 25
+  max_low_before_warn: 100

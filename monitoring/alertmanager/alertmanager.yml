@@ -1,0 +1,36 @@
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "mailpit:1025"
+  smtp_from: "alertmanager@webmail.local"
+  smtp_require_tls: false
+
+route:
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+  receiver: "mailpit-sre-email"
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: "mailpit-sre-critical"
+      continue: true
+
+receivers:
+  - name: "mailpit-sre-email"
+    email_configs:
+      - to: "sre-alerts@webmail.local"
+        send_resolved: true
+        headers:
+          Subject: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.service }})"
+
+  - name: "mailpit-sre-critical"
+    email_configs:
+      - to: "sre-oncall@webmail.local"
+        send_resolved: true
+        headers:
+          Subject: "[CRITICAL - {{ .Status | toUpper }}] {{ .CommonLabels.alertname }} on {{ .CommonLabels.service }}"
+    # Example Slack / generic webhook integration (enable by setting an authorized webhook URL):
+    # webhook_configs:
+    #   - url: "http://alert-webhook-receiver:5001/alerts"
+    #     send_resolved: true

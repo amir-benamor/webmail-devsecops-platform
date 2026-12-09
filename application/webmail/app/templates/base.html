@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Webmail Platform{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body data-page="{{ page_name | default('/') }}">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">WM</span>
+      <span>Integrated Webmail</span>
+    </div>
+    {% if user %}
+    <div class="user-bar">
+      <span class="user-email">{{ user.display_name }} ({{ user.email }})</span>
+      <form method="post" action="/logout" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-secondary">Sign out</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="/static/js/rum.js" defer></script>
+</body>
+</html>

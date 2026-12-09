@@ -1,0 +1,16 @@
+format: json
+severity:
+  - CRITICAL
+  - HIGH
+  - MEDIUM
+  - LOW
+exit-code: 0
+ignore-unfixed: false
+timeout: 5m
+scan:
+  scanners:
+    - vuln
+  skip-dirs:
+    - .git
+    - security/reports
+    - performance/k6/results

@@ -1,0 +1,138 @@
+groups:
+  - name: infrastructure-alerts
+    rules:
+      - alert: HighHostCPUUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 85
+        for: 2m
+        labels:
+          severity: warning
+          service: host-infrastructure
+        annotations:
+          summary: "High host CPU utilization on {{ $labels.instance }}"
+          description: "Host CPU usage exceeded 85% (current: {{ printf \"%.1f\" $value }}%)."
+          condition: "avg idle-inverted CPU > 85% for 2m"
+          action: "Inspect top CPU consumers via Dashboard 01 (cAdvisor) and scale or throttle noisy workloads."
+
+      - alert: HighHostMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 2m
+        labels:
+          severity: warning
+          service: host-infrastructure
+        annotations:
+          summary: "High host memory consumption on {{ $labels.instance }}"
+          description: "Host RAM utilization exceeded 85% (current: {{ printf \"%.1f\" $value }}%)."
+          condition: "(1 - MemAvailable/MemTotal) * 100 > 85% for 2m"
+          action: "Check container working set memory in Dashboard 01 and verify OTel/Loki memory limits."
+
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 15
+        for: 5m
+        labels:
+          severity: critical
+          service: host-storage
+        annotations:
+          summary: "Low root disk space on {{ $labels.instance }}"
+          description: "Available root filesystem space fell below 15% (remaining: {{ printf \"%.1f\" $value }}%)."
+          condition: "root filesystem available < 15% for 5m"
+          action: "Prune unused Docker images/volumes and verify Loki/Tempo retention compaction."
+
+  - name: webmail-availability-and-performance
+    rules:
+      - alert: WebmailApplicationDown
+        expr: probe_success{job="blackbox-http"} == 0 or up{job="webmail-app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: webmail-app
+        annotations:
+          summary: "Webmail application availability failure"
+          description: "Blackbox HTTP probe or Prometheus scrape failed for {{ $labels.instance }}."
+          condition: "probe_success{job='blackbox-http'} == 0 or up{job='webmail-app'} == 0 for 30s"
+          action: "Inspect webmail container health, check Dashboard 05 Loki error logs and PostgreSQL connectivity."
+
+      - alert: WebmailHttp5xxSpike
+        expr: sum(rate(http_errors_total{status_code=~"5.."}[2m])) > 0.1
+        for: 1m
+        labels:
+          severity: critical
+          service: webmail-app
+        annotations:
+          summary: "HTTP 5xx error spike detected in Webmail"
+          description: "Webmail 5xx error rate exceeded 0.1 req/s (current: {{ printf \"%.2f\" $value }}/s)."
+          condition: "rate(http_errors_total{status_code=~'5..'}[2m]) > 0.1 for 1m"
+          action: "Filter Loki logs by level=ERROR and inspect linked Tempo traces in Dashboard 05."
+
+      - alert: WebmailHighP95Latency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[2m]))) > 0.75
+        for: 2m
+        labels:
+          severity: warning
+          service: webmail-app
+        annotations:
+          summary: "Webmail P95 response time degraded"
+          description: "Webmail P95 request latency exceeded 750ms (current: {{ printf \"%.3f\" $value }}s)."
+          condition: "P95 http_request_duration_seconds > 0.75s for 2m"
+          action: "Inspect slow traces in Tempo (Dashboard 05) and DB query P95 latency in Dashboard 02."
+
+      - alert: ContainerScrapeTargetDown
+        expr: up{job=~"postgres-exporter|otel-collector|loki|tempo|security-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: "{{ $labels.job }}"
+        annotations:
+          summary: "Platform service target down: {{ $labels.job }}"
+          description: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }})."
+          condition: "up == 0 for 1m"
+          action: "Run 'docker compose ps' and inspect container logs for {{ $labels.job }}."
+
+      - alert: WebmailAuthFailureSpike
+        expr: sum(rate(webmail_auth_attempts_total{result="failure"}[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: webmail-auth
+        annotations:
+          summary: "Abnormal login failure spike detected"
+          description: "Failed authentication rate exceeded 0.5 attempts/sec (current: {{ printf \"%.2f\" $value }}/s)."
+          condition: "rate(webmail_auth_attempts_total{result='failure'}[5m]) > 0.5 for 2m"
+          action: "Review Loki auth warning logs for potential credential-stuffing or misconfigured client traffic."
+
+      - alert: WebmailFrontendJsErrors
+        expr: sum(increase(webmail_rum_js_errors_total[5m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+          service: webmail-frontend
+        annotations:
+          summary: "Elevated frontend JavaScript errors reported by RUM"
+          description: "More than 5 browser JavaScript errors occurred in the last 5 minutes."
+          condition: "increase(webmail_rum_js_errors_total[5m]) > 5"
+          action: "Check Dashboard 04 and Loki frontend error logs to identify affected page and error message."
+
+  - name: devsecops-security-alerts
+    rules:
+      - alert: CriticalSecurityFindingDetected
+        expr: security_findings_by_severity{severity="CRITICAL"} > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: devsecops-security
+        annotations:
+          summary: "Critical security finding detected by DevSecOps scanner"
+          description: "{{ $value }} unexempted CRITICAL security finding(s) reported in latest scan."
+          condition: "security_findings_by_severity{severity='CRITICAL'} > 0"
+          action: "Open security/reports/gate-summary.md and Dashboard 03 to remediate or document a reviewed exception."
+
+      - alert: SecurityPipelineBlocked
+        expr: security_gate_blocked == 1
+        for: 0m
+        labels:
+          severity: critical
+          service: devsecops-pipeline
+        annotations:
+          summary: "Deployment blocked by DevSecOps security gate"
+          description: "Latest security gate evaluation returned BLOCK due to policy violations."
+          condition: "security_gate_blocked == 1"
+          action: "Inspect security/reports/normalized-findings.json and resolve blocking vulnerabilities before re-running CI/CD."

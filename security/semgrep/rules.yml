@@ -1,0 +1,60 @@
+rules:
+  - id: webmail.python.hardcoded-secret-assignment
+    patterns:
+      - pattern-either:
+          - pattern: $VAR = "..."
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|secret_key|api_key|private_key|auth_token).*
+    message: Potential hardcoded credential or secret assignment detected. Load secrets from environment variables.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      category: security
+      cwe: "CWE-798"
+      remediation: Move secret value to environment configuration and rotate any exposed credentials.
+
+  - id: webmail.python.sql-string-formatting
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+      - pattern: $CUR.execute("..." % $X, ...)
+    message: Possible SQL injection via dynamic string formatting in SQL execute(). Use parameterized queries.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      category: security
+      cwe: "CWE-89"
+      remediation: Use parameterized SQL placeholders (%s or ?) instead of string interpolation.
+
+  - id: webmail.python.unsafe-subprocess-shell
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+    message: Avoid subprocess calls with shell=True to prevent command injection.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      category: security
+      cwe: "CWE-78"
+      remediation: Pass an argument list with shell=False.
+
+  - id: webmail.python.insecure-hash-md5-sha1
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+    message: Weak cryptographic hash function used. Prefer SHA-256 or PBKDF2/Argon2 for passwords.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      category: security
+      cwe: "CWE-328"
+      remediation: Replace with hashlib.sha256 or hashlib.pbkdf2_hmac.
+
+  - id: webmail.js.unsafe-innerhtml
+    pattern: $EL.innerHTML = $VAL
+    message: Assigning to innerHTML can introduce DOM XSS vulnerabilities.
+    severity: ERROR
+    languages: [javascript]
+    metadata:
+      category: security
+      cwe: "CWE-79"
+      remediation: Use textContent or explicit DOM element construction.

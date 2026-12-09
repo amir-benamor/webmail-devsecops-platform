@@ -1,0 +1,117 @@
+name: DevSecOps Security Pipeline
+
+on:
+  push:
+    branches: ["main", "test/**", "feat/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      manual_approval:
+        description: "Approve findings marked require_approval"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  static-and-supply-chain-scans:
+    name: SAST, SCA, Secret Scan, Container Scan & Policy Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare reports directory
+        run: mkdir -p security/reports
+
+      - name: Run Semgrep SAST
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep:1.96.0 \
+            semgrep --config security/semgrep/rules.yml \
+            --config p/python --config p/javascript --config p/owasp-top-ten \
+            --json --output security/reports/semgrep.json \
+            --sarif --sarif-output security/reports/semgrep.sarif \
+            application/ scripts/ || true
+
+      - name: Run Trivy SCA (filesystem dependencies)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          trivy-config: "security/trivy/trivy.yaml"
+          format: "json"
+          output: "security/reports/trivy-sca.json"
+
+      - name: Run Trivy SCA SARIF export
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "sarif"
+          output: "security/reports/trivy-sca.sarif"
+
+      - name: Run Gitleaks secret scan (redacted)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:v8.21.2 \
+            detect --source=/repo \
+            --config=/repo/security/gitleaks/.gitleaks.toml \
+            --redact \
+            --report-format=json \
+            --report-path=/repo/security/reports/gitleaks.json \
+            --exit-code=0
+
+      - name: Build Webmail Docker image for scanning
+        run: docker build -t webmail-app:${{ github.sha }} ./application/webmail
+
+      - name: Run Trivy container image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "webmail-app:${{ github.sha }}"
+          format: "json"
+          output: "security/reports/trivy-image.json"
+
+      - name: Run Trivy container image SARIF export
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "webmail-app:${{ github.sha }}"
+          format: "sarif"
+          output: "security/reports/trivy-image.sarif"
+
+      - name: Upload SARIF reports to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: security/reports/
+
+      - name: Evaluate centralized security policy gate
+        id: policy_gate
+        env:
+          SECURITY_MANUAL_APPROVAL: ${{ github.event.inputs.manual_approval || 'false' }}
+        run: |
+          set +e
+          python3 scripts/security/evaluate_policy.py \
+            --semgrep security/reports/semgrep.json \
+            --trivy-sca security/reports/trivy-sca.json \
+            --trivy-image security/reports/trivy-image.json \
+            --gitleaks security/reports/gitleaks.json \
+            --policy security/policies/policy.yml \
+            --exceptions security/policies/exceptions.yml \
+            --output-dir security/reports \
+            --pipeline-run-id "${{ github.run_id }}"
+          GATE_EXIT=$?
+          cat security/reports/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $GATE_EXIT
+
+      - name: Upload normalized security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports-${{ github.run_id }}
+          path: security/reports/

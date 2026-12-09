@@ -1,0 +1,315 @@
+networks:
+  platform-net:
+    driver: bridge
+    name: webmail-platform-net
+
+volumes:
+  postgres-data:
+  mailpit-data:
+  webmail-logs:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:
+  alertmanager-data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: webmail-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-webmail}
+      POSTGRES_USER: ${POSTGRES_USER:-webmail_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replace-with-strong-local-db-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-webmail_app} -d ${POSTGRES_DB:-webmail}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: webmail-postgres-exporter
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-webmail_app}:${POSTGRES_PASSWORD:-replace-with-strong-local-db-password}@postgres:5432/${POSTGRES_DB:-webmail}?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - platform-net
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: webmail-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    volumes:
+      - mailpit-data:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  webmail:
+    build:
+      context: ./application/webmail
+      dockerfile: Dockerfile
+    image: webmail-app:local
+    container_name: webmail-app
+    restart: unless-stopped
+    ports:
+      - "${WEBMAIL_PORT:-8000}:8000"
+    environment:
+      WEBMAIL_ENV: ${WEBMAIL_ENV:-development}
+      WEBMAIL_HOST: 0.0.0.0
+      WEBMAIL_PORT: 8000
+      WEBMAIL_SECRET_KEY: ${WEBMAIL_SECRET_KEY:-replace-with-random-64-char-hex-secret-for-local-testing}
+      WEBMAIL_SESSION_TTL_SECONDS: ${WEBMAIL_SESSION_TTL_SECONDS:-3600}
+      WEBMAIL_LOG_LEVEL: ${WEBMAIL_LOG_LEVEL:-INFO}
+      WEBMAIL_LOG_FILE: /var/log/webmail/app.log
+      WEBMAIL_DB_BACKEND: postgres
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-webmail}
+      POSTGRES_USER: ${POSTGRES_USER:-webmail_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replace-with-strong-local-db-password}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM_DOMAIN: ${SMTP_FROM_DOMAIN:-webmail.local}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-webmail-app}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      WEBMAIL_ENABLE_CHAOS_ENDPOINTS: ${WEBMAIL_ENABLE_CHAOS_ENDPOINTS:-false}
+      WEBMAIL_CHAOS_TOKEN: ${WEBMAIL_CHAOS_TOKEN:-local-chaos-test-token}
+      WEBMAIL_SEED_DEMO_DATA: ${WEBMAIL_SEED_DEMO_DATA:-true}
+    volumes:
+      - webmail-logs:/var/log/webmail
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    container_name: webmail-otel-collector
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./monitoring/opentelemetry/otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      tempo:
+        condition: service_started
+    networks:
+      - platform-net
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: webmail-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "${TEMPO_PORT:-3200}:3200"
+    volumes:
+      - ./monitoring/tempo/tempo-config.yml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    networks:
+      - platform-net
+
+  loki:
+    image: grafana/loki:3.2.1
+    container_name: webmail-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  promtail:
+    image: grafana/promtail:3.2.1
+    container_name: webmail-promtail
+    restart: unless-stopped
+    command: ["-config.file=/etc/promtail/config.yml"]
+    volumes:
+      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - webmail-logs:/var/log/webmail:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks:
+      - platform-net
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: webmail-node-exporter
+    restart: unless-stopped
+    command:
+      - "--path.rootfs=/host"
+    volumes:
+      - "/:/host:ro,rslave"
+    networks:
+      - platform-net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: webmail-cadvisor
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - platform-net
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: webmail-blackbox-exporter
+    restart: unless-stopped
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
+    volumes:
+      - ./monitoring/exporters/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    networks:
+      - platform-net
+
+  security-exporter:
+    build:
+      context: ./monitoring/exporters/security_exporter
+      dockerfile: Dockerfile
+    image: webmail-security-exporter:local
+    container_name: webmail-security-exporter
+    restart: unless-stopped
+    environment:
+      SECURITY_REPORTS_DIR: /security/reports
+      SECURITY_EXPORTER_PORT: 9115
+    volumes:
+      - ./security/reports:/security/reports:ro
+    networks:
+      - platform-net
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: webmail-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+      - "--web.enable-remote-write-receiver"
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - webmail
+      - blackbox-exporter
+      - security-exporter
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready | grep -qi ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: webmail-alertmanager
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    networks:
+      - platform-net
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: webmail-grafana
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-replace-with-local-grafana-password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mailpit:1025
+      GF_SMTP_FROM_ADDRESS: ${ALERT_EMAIL_FROM:-alertmanager@webmail.local}
+      GF_SMTP_SKIP_VERIFY: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+      - alertmanager
+    networks:
+      - platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  k6:
+    image: grafana/k6:0.55.0
+    container_name: webmail-k6
+    profiles: ["loadtest"]
+    environment:
+      PROFILE: ${K6_PROFILE:-normal}
+      WEBMAIL_BASE_URL: http://webmail:8000
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+    command: ["run", "-o", "experimental-prometheus-rw", "/scripts/webmail-load.js"]
+    volumes:
+      - ./performance/k6:/scripts:ro
+      - ./performance/k6/results:/results:rw
+    depends_on:
+      webmail:
+        condition: service_healthy
+    networks:
+      - platform-net

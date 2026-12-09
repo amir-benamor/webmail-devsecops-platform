@@ -1,0 +1,69 @@
+name: CD & Runtime DAST Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      manual_approval:
+        description: "Approve findings marked require_approval"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+jobs:
+  deploy-and-dast:
+    name: Deploy Test Environment, Run OWASP ZAP DAST & Final Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create isolated test .env from .env.example
+        run: cp .env.example .env
+
+      - name: Deploy Webmail test stack via Docker Compose
+        run: docker compose up -d --build --wait postgres mailpit webmail
+
+      - name: Run functional smoke tests against live Webmail
+        run: bash scripts/deploy/smoke_test.sh
+
+      - name: Run OWASP ZAP baseline DAST scan
+        run: |
+          mkdir -p security/reports
+          docker run --rm --network webmail-platform-net \
+            -v "${{ github.workspace }}/security:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+            -t http://webmail:8000 \
+            -c zap/zap-baseline.conf \
+            -J reports/zap-dast.json \
+            -r reports/zap-dast.html \
+            -I || true
+
+      - name: Evaluate policy gate with DAST findings
+        env:
+          SECURITY_MANUAL_APPROVAL: ${{ github.event.inputs.manual_approval || 'false' }}
+        run: |
+          set +e
+          python3 scripts/security/evaluate_policy.py \
+            --zap security/reports/zap-dast.json \
+            --policy security/policies/policy.yml \
+            --exceptions security/policies/exceptions.yml \
+            --output-dir security/reports \
+            --pipeline-run-id "cd-${{ github.run_id }}"
+          GATE_EXIT=$?
+          cat security/reports/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $GATE_EXIT
+
+      - name: Upload DAST and policy reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dast-reports-${{ github.run_id }}
+          path: security/reports/
+
+      - name: Tear down ephemeral test environment
+        if: always()
+        run: docker compose down -v

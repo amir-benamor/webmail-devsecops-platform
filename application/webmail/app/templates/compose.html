@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Compose — Integrated Webmail{% endblock %}
+{% block content %}
+<div class="mail-layout">
+  <aside class="sidebar">
+    <a href="/inbox" class="btn btn-secondary full-width">Back to Inbox</a>
+    <nav class="folder-nav">
+      <a href="/inbox" class="folder-link">Inbox {% if unread_count > 0 %}<span class="pill">{{ unread_count }}</span>{% endif %}</a>
+      <a href="/sent" class="folder-link">Sent</a>
+      <a href="/drafts" class="folder-link">Drafts</a>
+      <a href="/trash" class="folder-link">Trash</a>
+    </nav>
+  </aside>
+
+  <section class="mail-pane">
+    <h1>Compose Message</h1>
+    {% if error %}
+    <div class="alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/messages/send" class="stack-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="recipient">To</label>
+      <input id="recipient" name="recipient" type="email" required value="{{ to }}" placeholder="bob@webmail.local">
+
+      <label for="subject">Subject</label>
+      <input id="subject" name="subject" type="text" required value="{{ subject }}" maxlength="250">
+
+      <label for="body">Message</label>
+      <textarea id="body" name="body" rows="10" required></textarea>
+
+      <button type="submit" class="btn btn-primary">Send Email</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

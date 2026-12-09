@@ -1,0 +1,35 @@
+{
+  "normal": {
+    "description": "Baseline everyday traffic against isolated Webmail test environment",
+    "stages": [
+      { "duration": "30s", "target": 5 },
+      { "duration": "1m", "target": 5 },
+      { "duration": "15s", "target": 0 }
+    ]
+  },
+  "increased": {
+    "description": "Elevated peak-hour mail traffic simulation",
+    "stages": [
+      { "duration": "30s", "target": 15 },
+      { "duration": "2m", "target": 25 },
+      { "duration": "30s", "target": 0 }
+    ]
+  },
+  "stress": {
+    "description": "High-concurrency stress test to probe P95/P99 latency and CPU/RAM limits",
+    "stages": [
+      { "duration": "30s", "target": 25 },
+      { "duration": "1m", "target": 60 },
+      { "duration": "1m", "target": 90 },
+      { "duration": "30s", "target": 0 }
+    ]
+  },
+  "sustained": {
+    "description": "Steady endurance load to detect memory leaks and connection pool exhaustion",
+    "stages": [
+      { "duration": "1m", "target": 20 },
+      { "duration": "10m", "target": 20 },
+      { "duration": "30s", "target": 0 }
+    ]
+  }
+}
