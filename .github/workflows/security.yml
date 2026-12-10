@@ -48,7 +48,7 @@ jobs:
             application/ scripts/ || true
 
       - name: Run Trivy SCA (filesystem dependencies)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: "fs"
           scan-ref: "."
@@ -57,7 +57,7 @@ jobs:
           output: "security/reports/trivy-sca.json"
 
       - name: Run Trivy SCA SARIF export
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: "fs"
           scan-ref: "."
@@ -78,14 +78,14 @@ jobs:
         run: docker build -t webmail-app:${{ github.sha }} ./application/webmail
 
       - name: Run Trivy container image scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           image-ref: "webmail-app:${{ github.sha }}"
           format: "json"
           output: "security/reports/trivy-image.json"
 
       - name: Run Trivy container image SARIF export
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           image-ref: "webmail-app:${{ github.sha }}"
           format: "sarif"
