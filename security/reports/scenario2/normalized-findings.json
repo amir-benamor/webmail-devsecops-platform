@@ -1,0 +1,170 @@
+{
+  "schema_version": "1.0",
+  "scan_timestamp": "2026-12-10T13:31:06.335050+00:00",
+  "pipeline_run_id": "demo-sca-live",
+  "tools_executed": [
+    "trivy-sca"
+  ],
+  "decision": "BLOCK",
+  "exit_code": 2,
+  "total_findings": 13,
+  "active_findings": 13,
+  "exempted_findings": 0,
+  "blocked_findings": 3,
+  "warning_findings": 7,
+  "counts_by_severity": {
+    "CRITICAL": 0,
+    "HIGH": 3,
+    "MEDIUM": 7,
+    "LOW": 3,
+    "INFO": 0
+  },
+  "counts_by_tool": {
+    "trivy-sca": 13
+  },
+  "findings": [
+    {
+      "id": "CVE-2024-56201",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (jinja2@3.1.4)",
+      "severity": "MEDIUM",
+      "description": "jinja2: Jinja has a sandbox breakout through malicious filenames",
+      "remediation": "Upgrade jinja2 from 3.1.4 to 3.1.5.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2024-56326",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (jinja2@3.1.4)",
+      "severity": "MEDIUM",
+      "description": "jinja2: Jinja has a sandbox breakout through indirect reference to format method",
+      "remediation": "Upgrade jinja2 from 3.1.4 to 3.1.5.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2025-27516",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (jinja2@3.1.4)",
+      "severity": "MEDIUM",
+      "description": "jinja2: Jinja sandbox breakout through attr filter selecting format method",
+      "remediation": "Upgrade jinja2 from 3.1.4 to 3.1.6.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2026-114603",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (opentelemetry-api@1.28.2)",
+      "severity": "MEDIUM",
+      "description": "opentelemetry-api: opentelemetry-api: Denial of Service via regular expression backtracking in header parsing",
+      "remediation": "Upgrade opentelemetry-api from 1.28.2 to 1.45.1.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2026-126360",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (opentelemetry-api@1.28.2)",
+      "severity": "MEDIUM",
+      "description": "opentelemetry-api: opentelemetry-api: Denial of Service via regular expression backtracking",
+      "remediation": "Upgrade opentelemetry-api from 1.28.2 to 1.45.2.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2025-71176",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (pytest@8.3.4)",
+      "severity": "MEDIUM",
+      "description": "pytest: pytest: Denial of Service or Privilege Escalation via insecure temporary directory handling",
+      "remediation": "Upgrade pytest from 8.3.4 to 9.0.3.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2026-24486",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "HIGH",
+      "description": "python-multipart: Python-Multipart: Arbitrary file write via path traversal vulnerability",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.22.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "BLOCKED"
+    },
+    {
+      "id": "CVE-2026-42561",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "HIGH",
+      "description": "python-multipart: python-multipart: Denial of Service via excessive multipart part headers",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.27.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "BLOCKED"
+    },
+    {
+      "id": "CVE-2026-53539",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "HIGH",
+      "description": "python-multipart: Python-Multipart: Denial of Service via crafted form-urlencoded bodies",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.30.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "BLOCKED"
+    },
+    {
+      "id": "CVE-2026-40347",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "MEDIUM",
+      "description": "python-multipart: Python-Multipart: Denial of Service via crafted multipart/form-data requests",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.26.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "WARNING"
+    },
+    {
+      "id": "CVE-2026-53537",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "LOW",
+      "description": "multipart: Python-Multipart: Information disclosure via header parsing discrepancy",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.30.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "ALLOWED"
+    },
+    {
+      "id": "CVE-2026-53538",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "LOW",
+      "description": "python-multipart: Python-Multipart: Information disclosure due to parser differential in form data handling",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.30.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "ALLOWED"
+    },
+    {
+      "id": "CVE-2026-53540",
+      "tool": "trivy-sca",
+      "component": "application/webmail/requirements.txt (python-multipart@0.0.19)",
+      "severity": "LOW",
+      "description": "python-multipart: Python-Multipart: Negative Content-Length in parse_form buffers the entire body in memory",
+      "remediation": "Upgrade python-multipart from 0.0.19 to 0.0.31.",
+      "scan_timestamp": "2026-12-10T13:31:06.332791+00:00",
+      "exempted": false,
+      "pipeline_status": "ALLOWED"
+    }
+  ]
+}

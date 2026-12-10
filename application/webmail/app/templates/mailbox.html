@@ -30,7 +30,7 @@
         <a href="/messages/{{ msg.id }}" class="message-link">
           <span class="msg-sender">{{ msg.sender_email }}</span>
           <span class="msg-subject">{{ msg.subject }}</span>
-          <span class="msg-date">{{ msg.created_at[:19] }}</span>
+          <span class="msg-date">{{ msg.created_at | format_timestamp }}</span>
         </a>
       </li>
       {% endfor %}

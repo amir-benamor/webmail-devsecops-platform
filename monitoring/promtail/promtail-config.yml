@@ -32,7 +32,16 @@ scrape_configs:
     docker_sd_configs:
       - host: unix:///var/run/docker.sock
         refresh_interval: 15s
+        filters:
+          - name: label
+            values: ["com.docker.compose.project=webmail-devsecops-platform"]
     relabel_configs:
+      # Only ingest containers that belong to this Compose project. Without
+      # this, Docker Desktop also exposes unrelated containers (and their old
+      # log history), which Loki rejects as "timestamp too old".
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
+        regex: "webmail-devsecops-platform"
+        action: keep
       - source_labels: ["__meta_docker_container_name"]
         regex: "/(.*)"
         target_label: "container"

@@ -32,7 +32,7 @@ EOF
 
 run_sca_demo() {
   echo "=== Scenario 2: SCA Dependency Scan ==="
-  docker run --rm -v "${ROOT_DIR}:/src" -w /src aquasecurity/trivy:0.57.1 \
+  docker run --rm -v "${ROOT_DIR}:/src" -w /src aquasec/trivy:0.57.1 \
     fs --config security/trivy/trivy.yaml --format json --output security/reports/trivy-sca.json .
   python3 "${ROOT_DIR}/scripts/security/evaluate_policy.py" \
     --trivy-sca "${ROOT_DIR}/security/reports/trivy-sca.json" \

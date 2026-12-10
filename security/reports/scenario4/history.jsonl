@@ -1,0 +1,1 @@
+{"scan_timestamp": "2026-12-10T13:31:07.298296+00:00", "pipeline_run_id": "demo-zap-live", "decision": "ALLOW_WITH_WARNINGS", "tools_executed": ["owasp-zap"], "counts_by_severity": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 2, "LOW": 3, "INFO": 4}, "counts_by_tool": {"owasp-zap": 9}, "total_findings": 9}

@@ -1,0 +1,1 @@
+{"scan_timestamp": "2026-12-10T13:30:41.375991+00:00", "pipeline_run_id": "demo-sast-live", "decision": "BLOCK", "tools_executed": ["semgrep"], "counts_by_severity": {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "INFO": 0}, "counts_by_tool": {"semgrep": 1}, "total_findings": 1}

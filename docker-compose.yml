@@ -178,8 +178,14 @@ services:
     restart: unless-stopped
     command:
       - "--path.rootfs=/host"
+      # Docker Desktop bind mounts appear multiple times under /run, /mnt/host
+      # and /parent-distro, which makes the filesystem collector emit duplicate
+      # series. Exclude those Docker-internal mount points.
+      - "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|mnt/host|parent-distro|var/lib/docker/.+)($|/)"
     volumes:
-      - "/:/host:ro,rslave"
+      # Docker Desktop on Windows/WSL2 does not support rslave mount propagation
+      # for the container root filesystem; read-only host root is sufficient here.
+      - "/:/host:ro"
     networks:
       - platform-net
 

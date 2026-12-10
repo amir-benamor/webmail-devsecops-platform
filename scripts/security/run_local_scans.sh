@@ -6,16 +6,22 @@ REPORTS_DIR="${ROOT_DIR}/security/reports"
 WITH_DAST="${1:-}"
 mkdir -p "$REPORTS_DIR"
 
-echo "[1/5] Running Semgrep SAST..."
+echo "[1/5] Running Semgrep SAST (JSON report)..."
 docker run --rm -v "${ROOT_DIR}:/src" -w /src semgrep/semgrep:1.96.0 \
   semgrep --config security/semgrep/rules.yml \
   --config p/python --config p/javascript --config p/owasp-top-ten \
   --json --output security/reports/semgrep.json \
+  application/ scripts/ || true
+
+echo "[1/5] Running Semgrep SAST (SARIF report)..."
+docker run --rm -v "${ROOT_DIR}:/src" -w /src semgrep/semgrep:1.96.0 \
+  semgrep --config security/semgrep/rules.yml \
+  --config p/python --config p/javascript --config p/owasp-top-ten \
   --sarif --sarif-output security/reports/semgrep.sarif \
   application/ scripts/ || true
 
 echo "[2/5] Running Trivy SCA (filesystem dependencies)..."
-docker run --rm -v "${ROOT_DIR}:/src" -w /src aquasecurity/trivy:0.57.1 \
+docker run --rm -v "${ROOT_DIR}:/src" -w /src aquasec/trivy:0.57.1 \
   fs --config security/trivy/trivy.yaml --format json --output security/reports/trivy-sca.json .
 
 echo "[3/5] Running Gitleaks secret scan (redacted)..."
@@ -28,7 +34,7 @@ docker run --rm -v "${ROOT_DIR}:/repo" zricethezav/gitleaks:v8.21.2 \
 echo "[4/5] Building Webmail image and running Trivy container scan..."
 docker build -t webmail-app:local "${ROOT_DIR}/application/webmail"
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${ROOT_DIR}:/src" \
-  aquasecurity/trivy:0.57.1 \
+  aquasec/trivy:0.57.1 \
   image --format json --output /src/security/reports/trivy-image.json webmail-app:local
 
 ZAP_ARG=()

@@ -439,6 +439,10 @@ def render_html_summary(report: dict[str, Any]) -> str:
 
 
 def main() -> int:
+    # Windows consoles often default to cp1252, while scanner descriptions may
+    # contain Unicode punctuation. Never fail the gate because of console I/O.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Evaluate DevSecOps security scan reports against policy.")
     parser.add_argument("--semgrep", type=Path)
     parser.add_argument("--trivy-sca", type=Path)

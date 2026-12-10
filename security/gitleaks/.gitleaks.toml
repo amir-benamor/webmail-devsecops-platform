@@ -14,7 +14,11 @@ description = "Ignore placeholder values in .env.example and security policy tem
 paths = [
   '''^\.env\.example$''',
   '''^docs/''',
-  '''^application/tests/'''
+  '''^application/tests/''',
+  # The demo script intentionally contains a synthetic token literal used to
+  # create an isolated throw-away repository in Scenario 3. That temp-repo file
+  # is still detected because it is not covered by this path allowlist.
+  '''^scripts/demo/run_scenarios\.sh$'''
 ]
 regexes = [
   '''replace-with-.*''',

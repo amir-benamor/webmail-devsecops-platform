@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "scan_timestamp": "2026-12-10T13:30:41.375991+00:00",
+  "pipeline_run_id": "demo-sast-live",
+  "tools_executed": [
+    "semgrep"
+  ],
+  "decision": "BLOCK",
+  "exit_code": 2,
+  "total_findings": 1,
+  "active_findings": 1,
+  "exempted_findings": 0,
+  "blocked_findings": 1,
+  "warning_findings": 0,
+  "counts_by_severity": {
+    "CRITICAL": 0,
+    "HIGH": 1,
+    "MEDIUM": 0,
+    "LOW": 0,
+    "INFO": 0
+  },
+  "counts_by_tool": {
+    "semgrep": 1
+  },
+  "findings": [
+    {
+      "id": "security.semgrep.webmail.python.sql-string-formatting",
+      "tool": "semgrep",
+      "component": "application/webmail/app/demo_vuln_sample.py:6",
+      "severity": "HIGH",
+      "description": "Possible SQL injection via dynamic string formatting in SQL execute(). Use parameterized queries.",
+      "remediation": "Use parameterized SQL placeholders (%s or ?) instead of string interpolation.",
+      "scan_timestamp": "2026-12-10T13:30:41.374388+00:00",
+      "exempted": false,
+      "pipeline_status": "BLOCKED"
+    }
+  ]
+}

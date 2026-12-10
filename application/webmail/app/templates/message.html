@@ -33,7 +33,7 @@
     <div class="message-meta">
       <div><strong>From:</strong> {{ message.sender_email }}</div>
       <div><strong>To:</strong> {{ message.recipient_email }}</div>
-      <div><strong>Date:</strong> {{ message.created_at }}</div>
+      <div><strong>Date:</strong> {{ message.created_at | format_timestamp }}</div>
     </div>
     <pre class="message-body">{{ message.body }}</pre>
   </article>

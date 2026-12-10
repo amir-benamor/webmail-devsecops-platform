@@ -31,12 +31,19 @@ jobs:
       - name: Prepare reports directory
         run: mkdir -p security/reports
 
-      - name: Run Semgrep SAST
+      - name: Run Semgrep SAST (JSON report)
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep:1.96.0 \
             semgrep --config security/semgrep/rules.yml \
             --config p/python --config p/javascript --config p/owasp-top-ten \
             --json --output security/reports/semgrep.json \
+            application/ scripts/ || true
+
+      - name: Run Semgrep SAST (SARIF report)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep:1.96.0 \
+            semgrep --config security/semgrep/rules.yml \
+            --config p/python --config p/javascript --config p/owasp-top-ten \
             --sarif --sarif-output security/reports/semgrep.sarif \
             application/ scripts/ || true
 

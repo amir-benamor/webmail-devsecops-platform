@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -75,6 +76,15 @@ def _sanitize_header_input(value: str) -> str:
     return value.replace("\r", " ").replace("\n", " ").strip()
 
 
+def _format_timestamp(value: Any) -> str:
+    """Render database timestamps consistently for SQLite (str) and PostgreSQL (datetime)."""
+    if value is None:
+        return ""
+    if hasattr(value, "isoformat"):
+        return str(value.isoformat())[:19].replace("T", " ")
+    return str(value)[:19]
+
+
 def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     settings = custom_settings or load_settings()
     logger = configure_logging(
@@ -112,6 +122,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+    templates.env.filters["format_timestamp"] = _format_timestamp
 
     def get_current_user(request: Request) -> tuple[Optional[SessionUser], str]:
         token = request.cookies.get(SESSION_COOKIE, "")
@@ -428,7 +439,9 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         if folder not in VALID_FOLDERS:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid folder")
         items = repo.list_messages(user.email, folder=folder, search=q)
-        return JSONResponse({"folder": folder, "count": len(items), "messages": items})
+        return JSONResponse(
+            jsonable_encoder({"folder": folder, "count": len(items), "messages": items})
+        )
 
     @app.post("/api/messages", status_code=status.HTTP_201_CREATED, tags=["api"])
     def api_send_message(request: Request, payload: SendMessageAPIRequest) -> JSONResponse:
@@ -495,6 +508,10 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         with traced_span("chaos.artificial_delay", {"delay_ms": str(bounded_ms)}):
             time.sleep(bounded_ms / 1000.0)
             repo.ping()
+            logger.info(
+                "Artificial slow request executed",
+                extra={"extra_fields": {"delay_ms": bounded_ms, "chaos": True}},
+            )
         return JSONResponse({"delayed_ms": bounded_ms, "status": "ok"})
 
     @app.post("/api/chaos/availability", tags=["testing"])
