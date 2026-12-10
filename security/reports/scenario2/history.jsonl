@@ -1,1 +1,0 @@
-{"scan_timestamp": "2026-12-10T13:31:06.335050+00:00", "pipeline_run_id": "demo-sca-live", "decision": "BLOCK", "tools_executed": ["trivy-sca"], "counts_by_severity": {"CRITICAL": 0, "HIGH": 3, "MEDIUM": 7, "LOW": 3, "INFO": 0}, "counts_by_tool": {"trivy-sca": 13}, "total_findings": 13}

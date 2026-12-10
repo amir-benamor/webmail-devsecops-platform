@@ -15,6 +15,9 @@ paths = [
   '''^\.env\.example$''',
   '''^docs/''',
   '''^application/tests/''',
+  # Generated scanner reports can embed package metadata that trips generic
+  # key heuristics. They are build artifacts and are not versioned.
+  '''^security/reports/''',
   # The demo script intentionally contains a synthetic token literal used to
   # create an isolated throw-away repository in Scenario 3. That temp-repo file
   # is still detected because it is not covered by this path allowlist.

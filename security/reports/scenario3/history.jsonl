@@ -1,1 +1,0 @@
-{"scan_timestamp": "2026-12-10T13:31:07.167706+00:00", "pipeline_run_id": "demo-gitleaks-live", "decision": "BLOCK", "tools_executed": ["gitleaks"], "counts_by_severity": {"CRITICAL": 1, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}, "counts_by_tool": {"gitleaks": 1}, "total_findings": 1}
