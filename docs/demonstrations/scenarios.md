@@ -196,3 +196,23 @@ Running all five scanners over the current tree and evaluating them together pro
 Reports: `security/reports/gate-summary.md`, `gate-summary.html`, `normalized-findings.json`, `history.jsonl`.
 
 > After Scenario 6 the stack was returned to `WEBMAIL_ENABLE_CHAOS_ENDPOINTS=false`; the chaos endpoints are therefore unavailable in the default baseline configuration.
+
+---
+
+## GitHub Actions (remote) Verification
+
+The repository is published as a private GitHub repo (`amir-benamor/webmail-devsecops-platform`). Pushing `main` triggered all three workflows on the same commit:
+
+| Workflow | Result | What happened |
+| :--- | :--- | :--- |
+| CI Pipeline | **success** (run `48628257042`) | Python 3.12 setup, unit tests, integration tests, hardened image build |
+| CD & Runtime DAST Pipeline | **success** (run `48628257043`) | Isolated Compose deployment, smoke test, OWASP ZAP baseline, DAST policy gate, teardown |
+| DevSecOps Security Pipeline | **failure at the policy gate** (run `48628256914`) | Semgrep, Trivy SCA, Gitleaks, Trivy image and SARIF upload all succeeded; the gate returned `BLOCK` |
+
+Remote gate output for that run: `Decision: BLOCK`, 432 findings — `2 CRITICAL`, `95 HIGH`, `181 MEDIUM`, `136 LOW`, `18 INFO` — from `trivy-sca (13)` and `trivy-image (419)`. Semgrep and Gitleaks reported no findings. This red result is the gate working as designed: unexempted `CRITICAL`/`HIGH` base-image CVEs block the pipeline.
+
+Two CI-only fixes were required and are committed:
+
+- `aquasecurity/trivy-action` was pinned to the existing `v0.28.0` tag and then to `v0.36.0`, because the old `0.28.0` tag does not exist and its internal `setup-trivy@v0.2.1` reference is no longer resolvable.
+- Generated files under `security/reports/` are no longer versioned. Committing the large Trivy JSON report caused Gitleaks to flag two false-positive "generic API key" matches inside package metadata; the reports are now build artifacts (`.gitkeep` only) and `security/reports/` is allow-listed in the Gitleaks config.
+
