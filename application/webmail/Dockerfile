@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1 — build Python wheels in an isolated builder image
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim-trixie AS builder
+FROM python:3.15-slim-trixie AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -16,7 +16,7 @@ RUN pip install --upgrade pip && \
 # ---------------------------------------------------------------------------
 # Stage 2 — hardened runtime image (non-root, minimal packages)
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 
 ARG APP_VERSION=1.1.0
 LABEL org.opencontainers.image.title="webmail-app" \
