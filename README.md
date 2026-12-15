@@ -60,7 +60,7 @@ v5.6.1, Python 3.12.10) on **15 December 2026** unless noted otherwise.
 | Local five-tool policy gate | `ALLOW` — 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW, 5 INFO (ZAP passive observations) |
 | Semgrep SAST | 0 findings on a clean tree; controlled SQL-injection branch demo → `BLOCK` (exit 2) |
 | Trivy SCA | 0 findings; isolated `python-multipart==0.0.19` manifest → 3 HIGH + 1 MEDIUM → `BLOCK` |
-| Trivy container image | 0 fixable vulnerabilities after moving to `python:3.12-slim-trixie`, upgrading pip, applying Debian updates at build time and upgrading Python packages |
+| Trivy container image | 0 actionable vulnerabilities after moving to `python:3.12-slim-trixie`, applying Debian updates at build time, upgrading Python packages and removing pip/setuptools/wheel from the runtime image |
 | Gitleaks | 0 leaks in repository history; synthetic throw-away secret → `CRITICAL` → `BLOCK` |
 | OWASP ZAP baseline DAST | 0 failures, 4 informational warnings, 64 passes → `ALLOW` |
 | Smoke test | 6/6 checks passed, outbound mail delivered to Mailpit |

@@ -41,9 +41,10 @@ request). A blocking finding in the Security Pipeline therefore prevents deploym
 `security/trivy/trivy.yaml` sets `ignore-unfixed: true`. The gate blocks on **actionable**
 vulnerabilities — those with an upstream fix — while unfixed Debian base-image CVEs remain visible in
 the CycloneDX SBOM and base-image inventory and are re-evaluated on every rebuild. After moving the
-runtime image to `python:3.12-slim-trixie`, applying `apt-get upgrade` at build time, upgrading pip
-in the runtime stage and upgrading all Python dependencies, Trivy reports **zero actionable
-vulnerabilities** for both the repository and the built image.
+runtime image to `python:3.12-slim-trixie`, applying `apt-get upgrade` at build time, upgrading all
+Python dependencies and uninstalling pip/setuptools/wheel from the runtime stage after installing
+the application wheels, Trivy reports **zero actionable vulnerabilities** for both the repository and
+the built image.
 
 ## 3. Normalized Finding Schema
 
@@ -104,7 +105,8 @@ image vulnerabilities. Remediation performed:
 1. Upgraded Python dependencies (FastAPI 0.168.1, Starlette 1.10.0, python-multipart 0.0.34,
    Jinja2 3.1.6, Uvicorn 0.57.0, psycopg 3.3.10, OpenTelemetry 1.46.1, prometheus-client 0.26.0).
 2. Moved the container runtime to `python:3.12-slim-trixie`, applied Debian updates during build and
-   upgraded pip in the runtime image; rebuilt and rescanned.
+   uninstalled pip/setuptools/wheel from the runtime stage after installing application wheels;
+   rebuilt and rescanned with Trivy 0.70.0 (matching CI).
 3. Hardened HTTP responses with stricter CSP directives, COOP/COEP/CORP headers and HSTS in
    production; added login CSRF protection (double-submit token) and brute-force rate limiting.
 4. Adopted the documented fixed-vulnerability gate policy (`ignore-unfixed: true`) with SBOM

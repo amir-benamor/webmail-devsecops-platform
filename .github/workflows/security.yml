@@ -155,11 +155,26 @@ jobs:
           format: "sarif"
           output: "security/reports/trivy-image.sarif"
 
-      - name: Upload SARIF reports to GitHub Security tab
+      - name: Upload Semgrep SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
-          sarif_file: security/reports/
+          sarif_file: security/reports/semgrep.sarif
+          category: semgrep
+
+      - name: Upload Trivy SCA SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: security/reports/trivy-sca.sarif
+          category: trivy-sca
+
+      - name: Upload Trivy image SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: security/reports/trivy-image.sarif
+          category: trivy-image
 
       - name: Evaluate centralized security policy gate (fail closed)
         id: policy_gate

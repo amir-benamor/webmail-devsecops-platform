@@ -154,8 +154,9 @@ a traced span. If SMTP is unavailable the message remains stored and the failure
 ### Container hardening
 
 Multi-stage build on `python:3.12-slim-trixie`: wheels are built in a builder stage, the runtime
-stage applies Debian security updates, upgrades pip, creates UID/GID `10001`, installs only from the
-built wheels and runs as the unprivileged `webmail` user. Compose additionally enforces
+stage applies Debian security updates, creates UID/GID `10001`, installs only from the built wheels,
+then uninstalls pip/setuptools/wheel so no package manager ships in production, and runs as the
+unprivileged `webmail` user. Compose additionally enforces
 `read_only: true` (with `/tmp` tmpfs and the log volume as the only writable paths), `cap_drop: [ALL]`
 and `no-new-privileges:true`. Uvicorn runs with `--no-server-header`.
 

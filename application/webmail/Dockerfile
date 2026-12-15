@@ -43,9 +43,10 @@ RUN apt-get update && \
 WORKDIR /app
 COPY --from=builder /wheels /wheels
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
     pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.txt && \
-    rm -rf /wheels
+    rm -rf /wheels && \
+    pip uninstall -y pip setuptools wheel
 
 COPY --chown=webmail:webmail app/ ./app/
 

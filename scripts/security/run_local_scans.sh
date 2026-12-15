@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPORTS_DIR="${ROOT_DIR}/security/reports"
 WITH_DAST="${1:-}"
-TRIVY_IMAGE="aquasec/trivy:0.57.1"
+TRIVY_IMAGE="aquasec/trivy:0.70.0"
 SEMGREP_IMAGE="semgrep/semgrep:1.96.0"
 mkdir -p "$REPORTS_DIR"
 

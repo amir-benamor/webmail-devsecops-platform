@@ -6,7 +6,7 @@ REPORTS_DIR="${ROOT_DIR}/security/reports"
 SCENARIO="${1:-all}"
 CHAOS_TOKEN="${WEBMAIL_CHAOS_TOKEN:-local-chaos-test-token}"
 WEBMAIL_URL="${WEBMAIL_URL:-http://127.0.0.1:8000}"
-TRIVY_IMAGE="aquasec/trivy:0.57.1"
+TRIVY_IMAGE="aquasec/trivy:0.70.0"
 SEMGREP_IMAGE="semgrep/semgrep:1.96.0"
 mkdir -p "$REPORTS_DIR"
 

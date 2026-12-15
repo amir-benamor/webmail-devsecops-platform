@@ -28,8 +28,9 @@ on **11 December 2026** and its configuration is unchanged.
    OpenTelemetry, prometheus-client and pytest stack; split runtime and development requirements.
    `python-multipart==0.0.19` (3 HIGH CVEs) was replaced by `0.0.34`.
 2. **Container:** moved from `python:3.12-slim-bookworm` to `python:3.12-slim-trixie`, apply Debian
-   updates and upgrade pip during build, added OCI labels and `.dockerignore`, enforced read-only
-   rootfs, `cap_drop: ALL`, `no-new-privileges` in Compose.
+   updates during build, uninstall pip/setuptools/wheel from the runtime stage after installing
+   wheels, added OCI labels and `.dockerignore`, enforced read-only rootfs, `cap_drop: ALL`,
+   `no-new-privileges` in Compose.
 3. **Application security:** strict CSP additions, COOP/COEP/CORP headers, HSTS in production, login
    CSRF double-submit token, brute-force limiter with `429` + `Retry-After` and Prometheus alert,
    timing-equalized unknown-account verification.
