@@ -61,6 +61,42 @@ flowchart LR
    executes an OWASP ZAP baseline DAST scan, and re-evaluates the gate with the DAST findings before
    tearing the stack down.
 
+### Why four workflows instead of one
+
+The four workflow files (`ci.yml`, `security.yml`, `codeql.yml`, `cd.yml`) are one logical pipeline
+split along privilege and lifecycle boundaries, not four independent pipelines:
+
+```text
+push / PR to main
+   ├─ CI Pipeline ──────────────┐
+   ├─ Security Pipeline ────────┼─ run concurrently on the same commit
+   └─ CodeQL Static Analysis ───┘
+                 │
+                 │ workflow_run (only if Security succeeded on main)
+                 ▼
+        CD & Runtime DAST Pipeline
+```
+
+- **Deployment privilege boundary.** `pull_request` runs, including from forks, execute with a
+  read-only token. CD is not triggered by the pull request itself but by `workflow_run`, and checks
+  out the exact `head_sha` that the Security Pipeline validated. Untrusted PR code can therefore
+  never reach the deploy job.
+- **Different trigger lifecycles.** CodeQL also runs on a weekly schedule, Dependency Review only
+  runs on pull requests, and CD only runs on `main` after the static gate passes. A single `on:`
+  block would need conditional guards on nearly every job.
+- **Different concurrency semantics.** GitHub Actions concurrency is workflow-level only. CI and
+  CodeQL cancel superseded runs on the same ref (`cancel-in-progress: true`), whereas Security and
+  CD must never cancel an in-flight run (`false`) so a gate verdict or DAST report cannot be dropped.
+- **Independent signals.** A weekly CodeQL finding or a flaky DAST run does not mark unrelated pull
+  requests red; each workflow keeps its own run history, status and artifacts.
+- **Least privilege per workflow.** Only the Security and CodeQL workflows request
+  `security-events: write`; CI and CD stay at `contents: read`.
+
+Trade-off: the container image is built in both CI and Security (sharing the GitHub Actions build
+cache), and CD re-runs lint/tests in its pre-deploy job instead of trusting a previous run's result.
+That duplication is deliberate: each workflow remains independently runnable and auditable, and CD
+verifies the exact revision it is about to deploy.
+
 ### Security results to dashboard flow
 
 ```mermaid
