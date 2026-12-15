@@ -211,15 +211,24 @@ described in Section 1.
 
 ---
 
-## 9. GitHub Actions Verification
+## 9. GitHub Actions Verification (15 December 2026)
 
-See the repository's **Actions** tab for the latest runs. The 15 December 2026 push on `main`
-triggered CI, the DevSecOps Security Pipeline, CodeQL and — after the Security Pipeline succeeded —
-the CD & Runtime DAST Pipeline. Results are recorded below once the runs completed (see Section 10).
+Push `771224a` on `main` (public repository) triggered all workflows on GitHub-hosted runners:
 
----
+| Workflow | Run | Result | Key observations |
+| :--- | :--- | :--- | :--- |
+| **CI Pipeline** | [`49564655842`](https://github.com/amir-benamor/webmail-devsecops-platform/actions/runs/49564655842) | **success** | Ruff, asset validation, shell/Compose checks, unit + integration tests, hardened image build, non-root UID 10001 assertion |
+| **DevSecOps Security Pipeline** | [`49564655813`](https://github.com/amir-benamor/webmail-devsecops-platform/actions/runs/49564655813) | **success** | Semgrep, Trivy SCA, Gitleaks, Trivy image and SARIF uploads succeeded; policy gate **ALLOW** with **0 findings** (0 CRITICAL/HIGH/MEDIUM/LOW/INFO); artifacts include CycloneDX SBOM |
+| **CodeQL Static Analysis** | [`49564655914`](https://github.com/amir-benamor/webmail-devsecops-platform/actions/runs/49564655914) | **success** | `security-extended` analysis for `python` and `javascript-typescript` |
+| **CD & Runtime DAST Pipeline** | [`49565091059`](https://github.com/amir-benamor/webmail-devsecops-platform/actions/runs/49565091059) | **success** | Triggered automatically by the successful Security run (`workflow_run`); pre-deploy lint/tests passed, Compose stack deployed with ephemeral secrets, smoke test passed, ZAP baseline `FAIL-NEW: 0`, `WARN-NEW: 4` (informational), `PASS: 64`; DAST policy gate **ALLOW** with 5 INFO findings; stack torn down |
 
-## 10. Remote Verification Results
+Observations from the first CI iterations were fixed in follow-up commits and are worth noting as
+part of the engineering process:
 
-_Pending final run confirmation after the v1.1 push (updated in the follow-up docs commit if
-needed)._
+- CI's newer Trivy (0.70.0) flagged the base image's bundled `setuptools 70.3.0` (CVE-2025-47273)
+  even after upgrading it in a later layer; uninstalling `pip`, `setuptools` and `wheel` from the
+  runtime stage after installing wheels removed the finding and shrank the attack surface.
+- Uploading a directory of three SARIF files under one category was rejected by CodeQL Action v4;
+  each scanner now uploads with its own category (`semgrep`, `trivy-sca`, `trivy-image`).
+- The ZAP container runs as its own unprivileged UID and could not write reports into the runner's
+  mounted `security/` directory; the CD workflow now grants write permission to that mount first.
