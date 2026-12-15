@@ -19,6 +19,12 @@ secrets_policy:
   treat_as_severity: "CRITICAL"
   redact_values: true
 
+# Fail closed: a missing, empty or malformed report for a required scanner is
+# converted into a blocking finding instead of being silently skipped.
+missing_report_policy:
+  action: "block"
+  treat_as_severity: "CRITICAL"
+
 # Optional maximum count thresholds before overriding warn -> block
 thresholds:
   max_medium_before_block: 25

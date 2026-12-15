@@ -8,7 +8,14 @@ SCRIPTS_SEC_DIR = Path(__file__).resolve().parents[2] / "scripts" / "security"
 if str(SCRIPTS_SEC_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_SEC_DIR))
 
-from evaluate_policy import evaluate, parse_gitleaks, parse_semgrep, parse_trivy, parse_zap
+from evaluate_policy import (
+    collect_findings,
+    evaluate,
+    parse_gitleaks,
+    parse_semgrep,
+    parse_trivy,
+    parse_zap,
+)
 
 
 class PolicyGateUnitTests(unittest.TestCase):
@@ -173,6 +180,55 @@ class PolicyGateUnitTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(len(parse_zap(zap_file, "2026-12-09T00:00:00Z")), 1)
+
+    def test_missing_required_report_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            paths = {
+                "semgrep": tmp_dir / "missing-semgrep.json",
+                "trivy-sca": None,
+                "trivy-image": None,
+                "gitleaks": None,
+                "owasp-zap": None,
+            }
+            findings, tools = collect_findings(
+                report_paths=paths,
+                required_tools={"semgrep", "gitleaks"},
+                timestamp="2026-12-09T00:00:00Z",
+            )
+            self.assertEqual(tools, [])
+            self.assertEqual(len(findings), 2)
+            self.assertTrue(all(f["tool"] == "policy-gate" for f in findings))
+            self.assertEqual({f["severity"] for f in findings}, {"CRITICAL"})
+            self.assertTrue(any("SEMGREP" in f["id"] for f in findings))
+            self.assertTrue(any("GITLEAKS" in f["id"] for f in findings))
+
+            report = evaluate(findings, self.policy, {"exceptions": []})
+            self.assertEqual(report["decision"], "BLOCK")
+            self.assertEqual(report["exit_code"], 2)
+
+    def test_corrupt_required_report_fails_closed_but_optional_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            corrupt = tmp_dir / "semgrep.json"
+            corrupt.write_text("{not valid json", encoding="utf-8")
+            paths = {
+                "semgrep": corrupt,
+                "trivy-sca": None,
+                "trivy-image": None,
+                "gitleaks": None,
+                "owasp-zap": None,
+            }
+            required_findings, _ = collect_findings(paths, {"semgrep"}, "2026-12-09T00:00:00Z")
+            self.assertEqual(len(required_findings), 1)
+            self.assertIn("invalid report", required_findings[0]["description"])
+
+            optional_findings, tools = collect_findings(paths, set(), "2026-12-09T00:00:00Z")
+            self.assertEqual(optional_findings, [])
+            self.assertEqual(tools, [])
+
+            with self.assertRaises(ValueError):
+                collect_findings(paths, {"unknown-scanner"}, "2026-12-09T00:00:00Z")
 
 
 if __name__ == "__main__":

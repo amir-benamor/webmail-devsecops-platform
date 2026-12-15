@@ -2,12 +2,18 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPORTS_DIR="${ROOT_DIR}/security/reports"
 SCENARIO="${1:-all}"
 CHAOS_TOKEN="${WEBMAIL_CHAOS_TOKEN:-local-chaos-test-token}"
 WEBMAIL_URL="${WEBMAIL_URL:-http://127.0.0.1:8000}"
+TRIVY_IMAGE="aquasec/trivy:0.57.1"
+SEMGREP_IMAGE="semgrep/semgrep:1.96.0"
+mkdir -p "$REPORTS_DIR"
 
 run_sast_branch_demo() {
   echo "=== Scenario 1: Controlled SAST Detection on Isolated Branch ==="
+  OUT_DIR="${REPORTS_DIR}/scenarios/sast"
+  mkdir -p "$OUT_DIR"
   CURRENT_BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD)"
   git -C "$ROOT_DIR" checkout -B demo/sast-validation
   cat > "${ROOT_DIR}/application/webmail/app/demo_vuln_sample.py" <<'EOF'
@@ -18,30 +24,43 @@ def insecure_lookup(conn: sqlite3.Connection, user_input: str):
     # Controlled SAST demo sample (never merged to main)
     return cur.execute(f"SELECT id FROM users WHERE email = '{user_input}'").fetchall()
 EOF
-  docker run --rm -v "${ROOT_DIR}:/src" -w /src semgrep/semgrep:1.96.0 \
+  docker run --rm -v "${ROOT_DIR}:/src" -w /src "$SEMGREP_IMAGE" \
     semgrep --config security/semgrep/rules.yml \
-    --json --output security/reports/demo-semgrep.json \
+    --json --output security/reports/scenarios/sast/semgrep.json \
     application/webmail/app/demo_vuln_sample.py || true
   python3 "${ROOT_DIR}/scripts/security/evaluate_policy.py" \
-    --semgrep "${ROOT_DIR}/security/reports/demo-semgrep.json" \
-    --output-dir "${ROOT_DIR}/security/reports" \
+    --semgrep "${OUT_DIR}/semgrep.json" \
+    --require-tools semgrep \
+    --output-dir "${OUT_DIR}" \
     --pipeline-run-id "demo-sast" || echo "Policy gate blocked deployment as expected."
   rm -f "${ROOT_DIR}/application/webmail/app/demo_vuln_sample.py"
   git -C "$ROOT_DIR" checkout "$CURRENT_BRANCH"
 }
 
 run_sca_demo() {
-  echo "=== Scenario 2: SCA Dependency Scan ==="
-  docker run --rm -v "${ROOT_DIR}:/src" -w /src aquasec/trivy:0.57.1 \
-    fs --config security/trivy/trivy.yaml --format json --output security/reports/trivy-sca.json .
+  echo "=== Scenario 2: Controlled SCA Detection on an Isolated Vulnerable Manifest ==="
+  OUT_DIR="${REPORTS_DIR}/scenarios/sca"
+  mkdir -p "$OUT_DIR"
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TMP_DIR"' RETURN
+  # Throw-away manifest only; the repository itself is scanned clean by run_local_scans.sh.
+  printf 'python-multipart==0.0.19\n' > "${TMP_DIR}/requirements.txt"
+  docker run --rm -v "${ROOT_DIR}:/src" -v "${TMP_DIR}:/scan:ro" \
+    -v webmail-trivy-cache:/root/.cache/trivy \
+    -e TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db -w /src "$TRIVY_IMAGE" \
+    fs --config security/trivy/trivy.yaml --ignore-unfixed --format json \
+    --output security/reports/scenarios/sca/trivy-sca.json /scan
   python3 "${ROOT_DIR}/scripts/security/evaluate_policy.py" \
-    --trivy-sca "${ROOT_DIR}/security/reports/trivy-sca.json" \
-    --output-dir "${ROOT_DIR}/security/reports" \
-    --pipeline-run-id "demo-sca" || true
+    --trivy-sca "${OUT_DIR}/trivy-sca.json" \
+    --require-tools trivy-sca \
+    --output-dir "${OUT_DIR}" \
+    --pipeline-run-id "demo-sca" || echo "Policy gate blocked vulnerable dependency as expected."
 }
 
 run_secret_demo() {
   echo "=== Scenario 3: Controlled Secret Detection (Synthetic Placeholder) ==="
+  OUT_DIR="${REPORTS_DIR}/scenarios/secrets"
+  mkdir -p "$OUT_DIR"
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_DIR"' RETURN
   git -C "$TMP_DIR" init -q
@@ -54,21 +73,25 @@ run_secret_demo() {
     --report-format=json --report-path=/repo/gitleaks.json --exit-code=0
   python3 "${ROOT_DIR}/scripts/security/evaluate_policy.py" \
     --gitleaks "${TMP_DIR}/gitleaks.json" \
-    --output-dir "${ROOT_DIR}/security/reports" \
+    --require-tools gitleaks \
+    --output-dir "${OUT_DIR}" \
     --pipeline-run-id "demo-gitleaks" || echo "Policy gate blocked secret as expected."
 }
 
 run_dast_demo() {
   echo "=== Scenario 4: OWASP ZAP DAST Against Deployed Webmail ==="
+  OUT_DIR="${REPORTS_DIR}/scenarios/dast"
+  mkdir -p "$OUT_DIR"
   docker run --rm --network webmail-platform-net \
     -v "${ROOT_DIR}/security:/zap/wrk:rw" \
     ghcr.io/zaproxy/zaproxy:stable \
     zap-baseline.py -t http://webmail:8000 -c zap/zap-baseline.conf \
     -J reports/zap-dast.json -r reports/zap-dast.html -I || true
   python3 "${ROOT_DIR}/scripts/security/evaluate_policy.py" \
-    --zap "${ROOT_DIR}/security/reports/zap-dast.json" \
-    --output-dir "${ROOT_DIR}/security/reports" \
-    --pipeline-run-id "demo-zap" || true
+    --zap "${REPORTS_DIR}/zap-dast.json" \
+    --require-tools owasp-zap \
+    --output-dir "${OUT_DIR}" \
+    --pipeline-run-id "demo-zap"
 }
 
 run_perf_demo() {

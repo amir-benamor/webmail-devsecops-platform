@@ -7,29 +7,92 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
 jobs:
-  test-and-build:
-    name: Unit Tests, Integration Tests & Docker Build
+  quality-and-tests:
+    name: Lint, Validation & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: application/webmail/requirements.txt
+          cache-dependency-path: |
+            application/webmail/requirements.txt
+            application/webmail/requirements-dev.txt
 
-      - name: Install application dependencies
-        run: pip install -r application/webmail/requirements.txt
+      - name: Install application and development dependencies
+        run: python -m pip install -r application/webmail/requirements-dev.txt
+
+      - name: Lint and format check (Ruff)
+        run: |
+          ruff check application scripts monitoring/exporters
+          ruff format --check application scripts monitoring/exporters
+
+      - name: Validate repository configuration assets
+        run: python scripts/ci/validate_repository.py
+
+      - name: Validate shell scripts and Compose file
+        run: |
+          for script in scripts/*/*.sh; do bash -n "$script"; done
+          docker compose config -q
 
       - name: Run unit tests
-        run: python3 -m unittest discover -s application/tests -p "*_unit.py" -v
+        run: python -m unittest discover -s application/tests -p "*_unit.py" -v
 
-      - name: Run integration tests
-        run: pytest -v application/tests/test_webmail_integration.py
+      - name: Run integration tests with coverage
+        run: |
+          pytest -v --cov=application/webmail/app \
+            --cov-report=term-missing --cov-report=xml:coverage.xml application/tests
 
-      - name: Build hardened Webmail container image
-        run: docker build -t webmail-app:${{ github.sha }} ./application/webmail
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report-${{ github.run_id }}
+          path: coverage.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+  container-build:
+    name: Hardened Container Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: quality-and-tests
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build hardened Webmail image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./application/webmail
+          push: false
+          load: true
+          tags: webmail-app:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify image runs as non-root UID 10001
+        run: |
+          uid="$(docker run --rm --entrypoint id webmail-app:${{ github.sha }} -u)"
+          echo "Container runs as UID: ${uid}"
+          test "${uid}" = "10001"

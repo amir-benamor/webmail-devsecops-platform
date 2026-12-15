@@ -9,7 +9,8 @@ import html
 import json
 import os
 import sys
-from datetime import date, datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -174,7 +175,11 @@ def parse_trivy(path: Path, tool_label: str, timestamp: str) -> list[dict[str, A
                     "tool": tool_label,
                     "component": f"{target} ({pkg}@{installed})",
                     "severity": normalize_severity(str(vuln.get("Severity", "LOW"))),
-                    "description": str(vuln.get("Title") or vuln.get("Description") or "Dependency/container vulnerability"),
+                    "description": str(
+                        vuln.get("Title")
+                        or vuln.get("Description")
+                        or "Dependency/container vulnerability"
+                    ),
                     "remediation": remediation,
                     "scan_timestamp": timestamp,
                 }
@@ -203,7 +208,9 @@ def parse_gitleaks(path: Path, timestamp: str, secret_severity: str) -> list[dic
                 "tool": "gitleaks",
                 "component": f"{file_path}:{line}",
                 "severity": normalize_severity(secret_severity),
-                "description": str(item.get("Description", "Potential hardcoded secret detected (value redacted)")),
+                "description": str(
+                    item.get("Description", "Potential hardcoded secret detected (value redacted)")
+                ),
                 "remediation": "Remove the secret from source history, rotate the credential immediately, and inject via environment variables.",
                 "scan_timestamp": timestamp,
             }
@@ -230,11 +237,84 @@ def parse_zap(path: Path, timestamp: str) -> list[dict[str, Any]]:
                     "component": str(uri),
                     "severity": sev,
                     "description": str(alert.get("name") or alert.get("alert") or "DAST finding"),
-                    "remediation": str(alert.get("solution") or "Harden HTTP endpoint configuration and headers.").replace("<p>", "").replace("</p>", " ").strip(),
+                    "remediation": str(
+                        alert.get("solution") or "Harden HTTP endpoint configuration and headers."
+                    )
+                    .replace("<p>", "")
+                    .replace("</p>", " ")
+                    .strip(),
                     "scan_timestamp": timestamp,
                 }
             )
     return findings
+
+
+TOOL_ORDER = ("semgrep", "trivy-sca", "trivy-image", "gitleaks", "owasp-zap")
+
+
+def collect_findings(
+    report_paths: dict[str, Path | None],
+    required_tools: set[str],
+    timestamp: str,
+    secret_severity: str = "CRITICAL",
+    missing_severity: str = "CRITICAL",
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Parse available scanner reports and fail closed on missing required ones.
+
+    Returns ``(findings, tools_executed)``. A required report that is absent,
+    unreadable, or contains invalid JSON produces a blocking ``policy-gate``
+    finding instead of being silently skipped.
+    """
+    parsers: dict[str, Callable[[Path], list[dict[str, Any]]]] = {
+        "semgrep": lambda p: parse_semgrep(p, timestamp),
+        "trivy-sca": lambda p: parse_trivy(p, "trivy-sca", timestamp),
+        "trivy-image": lambda p: parse_trivy(p, "trivy-image", timestamp),
+        "gitleaks": lambda p: parse_gitleaks(p, timestamp, secret_severity),
+        "owasp-zap": lambda p: parse_zap(p, timestamp),
+    }
+    unknown_required = sorted(required_tools - set(parsers))
+    if unknown_required:
+        raise ValueError(f"Unknown tool(s) in required list: {', '.join(unknown_required)}")
+
+    findings: list[dict[str, Any]] = []
+    tools_executed: list[str] = []
+
+    for tool in TOOL_ORDER:
+        path = report_paths.get(tool)
+        reason: str | None = None
+        if path is None:
+            reason = "report argument not provided"
+        elif not path.exists():
+            reason = "report file not found"
+        else:
+            try:
+                findings.extend(parsers[tool](path))
+                tools_executed.append(tool)
+                continue
+            except (json.JSONDecodeError, OSError, TypeError, ValueError) as exc:
+                reason = f"unreadable or invalid report ({type(exc).__name__})"
+        if tool not in required_tools:
+            continue
+        component = str(path) if path is not None else "<not provided>"
+        findings.append(
+            {
+                "id": f"PIPELINE-REPORT-MISSING-{tool.upper()}",
+                "tool": "policy-gate",
+                "component": f"{tool} ({component})",
+                "severity": normalize_severity(missing_severity),
+                "description": (
+                    f"Required scanner report for {tool} is missing or invalid: {reason}. "
+                    "Failing closed so a broken scanner cannot silently weaken the gate."
+                ),
+                "remediation": (
+                    "Inspect the scanner step logs, resolve the tooling error, and re-run the "
+                    "pipeline before allowing deployment."
+                ),
+                "scan_timestamp": timestamp,
+            }
+        )
+
+    return findings, tools_executed
 
 
 def match_exception(
@@ -278,8 +358,8 @@ def evaluate(
     pipeline_run_id: str = "local",
     tools_executed: list[str] | None = None,
 ) -> dict[str, Any]:
-    now_iso = datetime.now(timezone.utc).isoformat()
-    today = datetime.now(timezone.utc).date()
+    now_iso = datetime.now(UTC).isoformat()
+    today = datetime.now(UTC).date()
 
     severity_actions = policy.get("severity_actions", {})
     if not severity_actions:
@@ -296,7 +376,7 @@ def evaluate(
     if not isinstance(exceptions, list):
         exceptions = []
 
-    counts_by_severity = {s: 0 for s in SEVERITIES}
+    counts_by_severity = dict.fromkeys(SEVERITIES, 0)
     counts_by_tool: dict[str, int] = {}
     blocked_count = 0
     approval_needed_count = 0
@@ -443,7 +523,9 @@ def main() -> int:
     # contain Unicode punctuation. Never fail the gate because of console I/O.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="Evaluate DevSecOps security scan reports against policy.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate DevSecOps security scan reports against policy."
+    )
     parser.add_argument("--semgrep", type=Path)
     parser.add_argument("--trivy-sca", type=Path)
     parser.add_argument("--trivy-image", type=Path)
@@ -454,35 +536,48 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=Path("security/reports"))
     parser.add_argument("--pipeline-run-id", default=os.getenv("GITHUB_RUN_ID", "local"))
     parser.add_argument(
+        "--require-tools",
+        default="",
+        help=(
+            "Comma-separated scanner tools whose reports are mandatory "
+            f"({', '.join(TOOL_ORDER)}). Missing or invalid reports fail closed."
+        ),
+    )
+    parser.add_argument(
         "--approve-required",
         action="store_true",
         default=os.getenv("SECURITY_MANUAL_APPROVAL", "false").lower() == "true",
     )
     args = parser.parse_args()
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    if not args.policy.exists():
+        print(f"Policy file not found: {args.policy}", file=sys.stderr)
+        return 3
+
+    now_iso = datetime.now(UTC).isoformat()
     policy = load_yaml_file(args.policy)
     exceptions_cfg = load_yaml_file(args.exceptions)
     secret_sev = str(policy.get("secrets_policy", {}).get("treat_as_severity", "CRITICAL"))
-
-    findings: list[dict[str, Any]] = []
-    tools_executed: list[str] = []
-
-    if args.semgrep and args.semgrep.exists():
-        tools_executed.append("semgrep")
-        findings.extend(parse_semgrep(args.semgrep, now_iso))
-    if args.trivy_sca and args.trivy_sca.exists():
-        tools_executed.append("trivy-sca")
-        findings.extend(parse_trivy(args.trivy_sca, "trivy-sca", now_iso))
-    if args.trivy_image and args.trivy_image.exists():
-        tools_executed.append("trivy-image")
-        findings.extend(parse_trivy(args.trivy_image, "trivy-image", now_iso))
-    if args.gitleaks and args.gitleaks.exists():
-        tools_executed.append("gitleaks")
-        findings.extend(parse_gitleaks(args.gitleaks, now_iso, secret_sev))
-    if args.zap and args.zap.exists():
-        tools_executed.append("owasp-zap")
-        findings.extend(parse_zap(args.zap, now_iso))
+    missing_sev = str(policy.get("missing_report_policy", {}).get("treat_as_severity", "CRITICAL"))
+    required_tools = {t.strip() for t in args.require_tools.split(",") if t.strip()}
+    report_paths: dict[str, Path | None] = {
+        "semgrep": args.semgrep,
+        "trivy-sca": args.trivy_sca,
+        "trivy-image": args.trivy_image,
+        "gitleaks": args.gitleaks,
+        "owasp-zap": args.zap,
+    }
+    try:
+        findings, tools_executed = collect_findings(
+            report_paths=report_paths,
+            required_tools=required_tools,
+            timestamp=now_iso,
+            secret_severity=secret_sev,
+            missing_severity=missing_sev,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
 
     report = evaluate(
         findings=findings,

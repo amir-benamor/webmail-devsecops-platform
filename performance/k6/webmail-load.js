@@ -25,17 +25,23 @@ export const options = {
 export default function () {
   const jar = http.cookieJar();
   jar.clear(BASE_URL);
+  let loginCsrfToken = "";
 
   group("01_login_page", function () {
     const res = http.get(`${BASE_URL}/login`, { tags: { endpoint: "login_get" } });
-    const ok = check(res, { "login page 200": (r) => r.status === 200 });
+    const match = res.body && res.body.match(/name="csrf_token" value="([^"]+)"/);
+    loginCsrfToken = match ? match[1] : "";
+    const ok = check(res, {
+      "login page 200": (r) => r.status === 200,
+      "login form has csrf token": () => loginCsrfToken.length > 0,
+    });
     workflowErrors.add(!ok);
   });
 
   group("02_authenticate", function () {
     const res = http.post(
       `${BASE_URL}/login`,
-      { email: TEST_EMAIL, password: TEST_PASSWORD },
+      { email: TEST_EMAIL, password: TEST_PASSWORD, csrf_token: loginCsrfToken },
       { redirects: 0, tags: { endpoint: "login_post" } }
     );
     loginDuration.add(res.timings.duration);

@@ -14,11 +14,19 @@ curl -fsS "${BASE_URL}/health" | grep -q '"healthy"'
 echo "[2/6] Checking /metrics Prometheus exposition..."
 curl -fsS "${BASE_URL}/metrics" | grep -q "http_requests_total"
 
-echo "[3/6] Authenticating test user (${TEST_EMAIL})..."
-STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -c "$COOKIE_JAR" \
+echo "[3/6] Authenticating test user (${TEST_EMAIL}) with login CSRF token..."
+LOGIN_HTML="$(curl -fsS -c "$COOKIE_JAR" "${BASE_URL}/login")"
+CSRF_TOKEN="$(printf '%s' "$LOGIN_HTML" | sed -n 's/.*name="csrf_token" value="\([^"]*\)".*/\1/p' | head -n 1)"
+if [[ -z "$CSRF_TOKEN" ]]; then
+  echo "Failed to extract login CSRF token from /login form"
+  exit 1
+fi
+STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
   -X POST "${BASE_URL}/login" \
-  -d "email=${TEST_EMAIL}&password=${TEST_PASSWORD}")
-if [[ "$STATUS" != "302" && "$STATUS" != "200" ]]; then
+  --data-urlencode "email=${TEST_EMAIL}" \
+  --data-urlencode "password=${TEST_PASSWORD}" \
+  --data-urlencode "csrf_token=${CSRF_TOKEN}")
+if [[ "$STATUS" != "302" ]]; then
   echo "Unexpected login status: $STATUS"
   exit 1
 fi

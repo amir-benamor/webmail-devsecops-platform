@@ -5,7 +5,11 @@ severity:
   - MEDIUM
   - LOW
 exit-code: 0
-ignore-unfixed: false
+# Policy decision: the release gate blocks on actionable vulnerabilities (those
+# with an upstream fix available). Debian base-image CVEs that are still
+# "will not fix"/unfixed upstream are tracked in the raw SBOM and re-evaluated on
+# every build, but cannot be remediated by the application team today.
+ignore-unfixed: true
 timeout: 5m
 scan:
   scanners:

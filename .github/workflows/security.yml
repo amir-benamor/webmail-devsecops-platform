@@ -16,15 +16,39 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  static-and-supply-chain-scans:
-    name: SAST, SCA, Secret Scan, Container Scan & Policy Gate
+  dependency-review:
+    name: Dependency Review (pull requests)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Review dependency changes for known vulnerabilities
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  static-and-supply-chain-scans:
+    name: SAST, SCA, Secrets, Container, SBOM & Policy Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
       - name: Checkout full Git history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -33,36 +57,60 @@ jobs:
 
       - name: Run Semgrep SAST (JSON report)
         run: |
+          set +e
           docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep:1.96.0 \
             semgrep --config security/semgrep/rules.yml \
             --config p/python --config p/javascript --config p/owasp-top-ten \
             --json --output security/reports/semgrep.json \
-            application/ scripts/ || true
+            application/ scripts/
+          SEMGREP_EXIT=$?
+          if [ ! -s security/reports/semgrep.json ]; then
+            echo "Semgrep failed to produce a JSON report (exit code ${SEMGREP_EXIT})." >&2
+            exit 1
+          fi
+          echo "Semgrep exit code ${SEMGREP_EXIT}; findings are adjudicated by the policy gate."
 
       - name: Run Semgrep SAST (SARIF report)
         run: |
+          set +e
           docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep:1.96.0 \
             semgrep --config security/semgrep/rules.yml \
             --config p/python --config p/javascript --config p/owasp-top-ten \
             --sarif --sarif-output security/reports/semgrep.sarif \
-            application/ scripts/ || true
+            application/ scripts/
+          SEMGREP_EXIT=$?
+          if [ ! -s security/reports/semgrep.sarif ]; then
+            echo "Semgrep failed to produce a SARIF report (exit code ${SEMGREP_EXIT})." >&2
+            exit 1
+          fi
 
-      - name: Run Trivy SCA (filesystem dependencies)
+      - name: Run Trivy SCA (filesystem dependencies, JSON)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."
           trivy-config: "security/trivy/trivy.yaml"
+          ignore-unfixed: true
           format: "json"
           output: "security/reports/trivy-sca.json"
 
-      - name: Run Trivy SCA SARIF export
+      - name: Run Trivy SCA (SARIF export)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."
+          trivy-config: "security/trivy/trivy.yaml"
+          ignore-unfixed: true
           format: "sarif"
           output: "security/reports/trivy-sca.sarif"
+
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "cyclonedx"
+          output: "security/reports/sbom.cdx.json"
 
       - name: Run Gitleaks secret scan (redacted)
         run: |
@@ -73,31 +121,47 @@ jobs:
             --report-format=json \
             --report-path=/repo/security/reports/gitleaks.json \
             --exit-code=0
+          test -s security/reports/gitleaks.json
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Webmail Docker image for scanning
-        run: docker build -t webmail-app:${{ github.sha }} ./application/webmail
+        uses: docker/build-push-action@v7
+        with:
+          context: ./application/webmail
+          push: false
+          load: true
+          tags: webmail-app:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Run Trivy container image scan
+      - name: Run Trivy container image scan (JSON)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "webmail-app:${{ github.sha }}"
+          trivy-config: "security/trivy/trivy.yaml"
+          ignore-unfixed: true
           format: "json"
           output: "security/reports/trivy-image.json"
 
-      - name: Run Trivy container image SARIF export
+      - name: Run Trivy container image scan (SARIF export)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "webmail-app:${{ github.sha }}"
+          trivy-config: "security/trivy/trivy.yaml"
+          ignore-unfixed: true
           format: "sarif"
           output: "security/reports/trivy-image.sarif"
 
       - name: Upload SARIF reports to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: security/reports/
 
-      - name: Evaluate centralized security policy gate
+      - name: Evaluate centralized security policy gate (fail closed)
         id: policy_gate
         env:
           SECURITY_MANUAL_APPROVAL: ${{ github.event.inputs.manual_approval || 'false' }}
@@ -108,17 +172,22 @@ jobs:
             --trivy-sca security/reports/trivy-sca.json \
             --trivy-image security/reports/trivy-image.json \
             --gitleaks security/reports/gitleaks.json \
+            --require-tools semgrep,trivy-sca,trivy-image,gitleaks \
             --policy security/policies/policy.yml \
             --exceptions security/policies/exceptions.yml \
             --output-dir security/reports \
             --pipeline-run-id "${{ github.run_id }}"
           GATE_EXIT=$?
-          cat security/reports/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f security/reports/gate-summary.md ]; then
+            cat security/reports/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $GATE_EXIT
 
-      - name: Upload normalized security reports
+      - name: Upload security reports and SBOM
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: security-reports-${{ github.run_id }}
           path: security/reports/
+          retention-days: 30
+          if-no-files-found: warn

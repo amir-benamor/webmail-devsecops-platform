@@ -51,7 +51,22 @@ def build_prometheus_text(reports_dir: Path) -> str:
             lines.append(f'security_gate_decision{{decision="{dec}"}} {val}')
         return "\n".join(lines) + "\n"
 
-    report: dict[str, Any] = json.loads(findings_file.read_text(encoding="utf-8"))
+    try:
+        report: dict[str, Any] = json.loads(findings_file.read_text(encoding="utf-8"))
+        if not isinstance(report, dict):
+            raise ValueError("report root must be a JSON object")
+    except (OSError, ValueError):
+        # Report is partially written or corrupt: expose a safe zero state and
+        # let the next scrape pick up the complete artifact.
+        lines.extend(
+            [
+                "security_scan_executed 0",
+                "security_gate_blocked 0",
+                "security_last_scan_timestamp_seconds 0",
+                'security_gate_decision{decision="NONE"} 1',
+            ]
+        )
+        return "\n".join(lines) + "\n"
     decision = str(report.get("decision", "NONE"))
     blocked = 1 if decision in ("BLOCK", "APPROVAL_REQUIRED") else 0
     scan_epoch = _parse_iso_epoch(str(report.get("scan_timestamp", "")))
@@ -119,9 +134,7 @@ def build_prometheus_text(reports_dir: Path) -> str:
         ]
     )
     for (tool, sev), count in sorted(tool_sev_counts.items()):
-        lines.append(
-            f'security_findings_total{{tool="{tool}",severity="{sev}"}} {count}'
-        )
+        lines.append(f'security_findings_total{{tool="{tool}",severity="{sev}"}} {count}')
 
     lines.extend(
         [

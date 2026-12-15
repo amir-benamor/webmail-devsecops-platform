@@ -18,6 +18,15 @@ class SecurityExporterUnitTests(unittest.TestCase):
             self.assertIn("security_scan_executed 0", text)
             self.assertIn('security_gate_decision{decision="NONE"} 1', text)
 
+    def test_corrupt_report_returns_safe_zero_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            reports = Path(tmp)
+            (reports / "normalized-findings.json").write_text("{truncated", encoding="utf-8")
+            text = build_prometheus_text(reports)
+            self.assertIn("security_scan_executed 0", text)
+            self.assertIn("security_gate_blocked 0", text)
+            self.assertIn('security_gate_decision{decision="NONE"} 1', text)
+
     def test_renders_real_findings_and_history_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             reports = Path(tmp)

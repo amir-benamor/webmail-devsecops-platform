@@ -99,6 +99,18 @@ groups:
           condition: "rate(webmail_auth_attempts_total{result='failure'}[5m]) > 0.5 for 2m"
           action: "Review Loki auth warning logs for potential credential-stuffing or misconfigured client traffic."
 
+      - alert: WebmailLoginBruteForceDetected
+        expr: increase(webmail_login_rate_limited_total[5m]) > 3
+        for: 0m
+        labels:
+          severity: warning
+          service: webmail-auth
+        annotations:
+          summary: "Sign-in brute-force protection triggered"
+          description: "More than 3 login requests were throttled in the last 5 minutes (current: {{ printf \"%.0f\" $value }})."
+          condition: "increase(webmail_login_rate_limited_total[5m]) > 3"
+          action: "Check Loki for 'Login attempt rejected by rate limiter' events and block abusive source IPs at the ingress."
+
       - alert: WebmailFrontendJsErrors
         expr: sum(increase(webmail_rum_js_errors_total[5m])) > 5
         for: 1m
