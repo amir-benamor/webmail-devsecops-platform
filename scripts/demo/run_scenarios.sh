@@ -82,6 +82,7 @@ run_dast_demo() {
   echo "=== Scenario 4: OWASP ZAP DAST Against Deployed Webmail ==="
   OUT_DIR="${REPORTS_DIR}/scenarios/dast"
   mkdir -p "$OUT_DIR"
+  chmod a+rwx "${ROOT_DIR}/security" "${REPORTS_DIR}" 2>/dev/null || true
   docker run --rm --network webmail-platform-net \
     -v "${ROOT_DIR}/security:/zap/wrk:rw" \
     ghcr.io/zaproxy/zaproxy:stable \

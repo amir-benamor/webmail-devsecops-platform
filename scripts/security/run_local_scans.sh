@@ -61,6 +61,9 @@ REQUIRED_TOOLS="semgrep,trivy-sca,trivy-image,gitleaks"
 ZAP_ARG=()
 if [[ "$WITH_DAST" == "--with-dast" ]]; then
   echo "[6/6] Running OWASP ZAP baseline DAST against http://webmail:8000..."
+  # ZAP runs as an unprivileged user inside its container and writes zap.yaml
+  # and the reports into the mounted security directory.
+  chmod a+rwx "${ROOT_DIR}/security" "${REPORTS_DIR}" 2>/dev/null || true
   docker run --rm --network webmail-platform-net \
     -v "${ROOT_DIR}/security:/zap/wrk:rw" \
     ghcr.io/zaproxy/zaproxy:stable \

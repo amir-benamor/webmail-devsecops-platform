@@ -93,6 +93,9 @@ jobs:
       - name: Run OWASP ZAP baseline DAST scan
         run: |
           mkdir -p security/reports
+          # The ZAP container runs as its own unprivileged user (UID 1000) and
+          # writes its generated zap.yaml and reports into the mounted directory.
+          chmod a+rwx security security/reports
           docker run --rm --network webmail-platform-net \
             -v "${{ github.workspace }}/security:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
