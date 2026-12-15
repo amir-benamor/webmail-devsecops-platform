@@ -1,8 +1,9 @@
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Any, Iterator, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 try:
     import psycopg
@@ -14,7 +15,6 @@ except ImportError:  # pragma: no cover - optional in sqlite-only unit tests
 from .auth import hash_password
 from .config import Settings
 from .telemetry import DB_QUERIES_TOTAL, DB_QUERY_DURATION_SECONDS, traced_span
-
 
 DEMO_USERS = [
     ("alice@webmail.local", "Alice Mercer"),
@@ -30,11 +30,9 @@ class MailRepository:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.is_sqlite = settings.db_backend == "sqlite"
-        self._sqlite_conn: Optional[sqlite3.Connection] = None
+        self._sqlite_conn: sqlite3.Connection | None = None
         if self.is_sqlite:
-            self._sqlite_conn = sqlite3.connect(
-                settings.sqlite_path, check_same_thread=False
-            )
+            self._sqlite_conn = sqlite3.connect(settings.sqlite_path, check_same_thread=False)
             self._sqlite_conn.row_factory = sqlite3.Row
 
     def _sql(self, query: str) -> str:
@@ -65,7 +63,8 @@ class MailRepository:
         status = "ok"
         sql = self._sql(query)
         with traced_span(
-            f"db.{operation}", {"db.system": "sqlite" if self.is_sqlite else "postgresql", "db.table": table}
+            f"db.{operation}",
+            {"db.system": "sqlite" if self.is_sqlite else "postgresql", "db.table": table},
         ):
             try:
                 with self._connection() as conn:
@@ -159,11 +158,13 @@ class MailRepository:
 
     def seed_demo_users_and_messages(self) -> None:
         """Populate deterministic isolated test accounts and sample messages."""
-        existing = self._execute("select", "users", "SELECT COUNT(*) AS cnt FROM users", fetch="one")
+        existing = self._execute(
+            "select", "users", "SELECT COUNT(*) AS cnt FROM users", fetch="one"
+        )
         if existing and int(existing["cnt"]) > 0:
             return
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         pw_hash = hash_password(self.settings.demo_user_password)
         for email, display_name in DEMO_USERS:
             self._execute(
@@ -242,7 +243,7 @@ class MailRepository:
                 (owner, sender, recipient, folder, subject, body, read_val, now),
             )
 
-    def get_user_by_email(self, email: str) -> Optional[dict[str, Any]]:
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
         return self._execute(
             "select",
             "users",
@@ -290,7 +291,7 @@ class MailRepository:
         )
         return int(row["cnt"]) if row else 0
 
-    def get_message(self, owner_email: str, message_id: int) -> Optional[dict[str, Any]]:
+    def get_message(self, owner_email: str, message_id: int) -> dict[str, Any] | None:
         return self._execute(
             "select",
             "messages",
@@ -322,7 +323,7 @@ class MailRepository:
     def store_sent_and_inbox(
         self, sender_email: str, recipient_email: str, subject: str, body: str
     ) -> int:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         read_true = 1 if self.is_sqlite else True
         read_false = 0 if self.is_sqlite else False
 
@@ -345,7 +346,16 @@ class MailRepository:
             "insert",
             "messages",
             insert_sql,
-            (recipient_email, sender_email, recipient_email, "inbox", subject, body, read_false, now),
+            (
+                recipient_email,
+                sender_email,
+                recipient_email,
+                "inbox",
+                subject,
+                body,
+                read_false,
+                now,
+            ),
             fetch="lastrowid",
         )
         return int(sent_id or 0)

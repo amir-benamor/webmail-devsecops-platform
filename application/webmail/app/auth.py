@@ -5,8 +5,6 @@ import json
 import secrets
 import time
 from dataclasses import dataclass
-from typing import Optional
-
 
 PBKDF2_ITERATIONS = 200_000
 
@@ -20,7 +18,7 @@ class SessionUser:
     expires_at: int
 
 
-def hash_password(password: str, salt: Optional[str] = None) -> str:
+def hash_password(password: str, salt: str | None = None) -> str:
     """Hash a password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
     salt_hex = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac(
@@ -71,13 +69,11 @@ def create_session_token(
     encoded = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
-    sig = hmac.new(
-        secret_key.encode("utf-8"), encoded.encode("ascii"), hashlib.sha256
-    ).hexdigest()
+    sig = hmac.new(secret_key.encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{encoded}.{sig}"
 
 
-def verify_session_token(token: str, secret_key: str) -> Optional[SessionUser]:
+def verify_session_token(token: str, secret_key: str) -> SessionUser | None:
     """Validate an HMAC-SHA256 session token and enforce expiration."""
     if not token or "." not in token:
         return None
@@ -112,7 +108,7 @@ def generate_csrf_token(session_token: str, secret_key: str) -> str:
     """Derive a deterministic CSRF token bound to the current session token."""
     return hmac.new(
         secret_key.encode("utf-8"),
-        f"csrf:{session_token}".encode("utf-8"),
+        f"csrf:{session_token}".encode(),
         hashlib.sha256,
     ).hexdigest()
 

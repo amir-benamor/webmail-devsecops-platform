@@ -1,7 +1,7 @@
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
-from prometheus_client import Counter, Gauge, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 try:
     from opentelemetry import trace
@@ -53,6 +53,11 @@ AUTH_ATTEMPTS_TOTAL = Counter(
     "webmail_auth_attempts_total",
     "Total login attempts by outcome",
     ["result"],
+)
+
+LOGIN_RATE_LIMITED_TOTAL = Counter(
+    "webmail_login_rate_limited_total",
+    "Total login requests rejected by the brute-force rate limiter",
 )
 
 MESSAGES_SENT_TOTAL = Counter(

@@ -29,7 +29,10 @@ class Settings:
     chaos_token: str
     seed_demo_data: bool
     demo_user_password: str
-    app_version: str = "1.0.0"
+    app_version: str = "1.1.0"
+    login_max_attempts: int = 10
+    login_window_seconds: int = 300
+    login_lockout_seconds: int = 300
 
     @property
     def postgres_dsn(self) -> str:
@@ -46,9 +49,7 @@ def load_settings() -> Settings:
         env=os.getenv("WEBMAIL_ENV", "development"),
         host=os.getenv("WEBMAIL_HOST", "0.0.0.0"),
         port=int(os.getenv("WEBMAIL_PORT", "8000")),
-        secret_key=os.getenv(
-            "WEBMAIL_SECRET_KEY", "dev-only-change-in-env-0123456789abcdef"
-        ),
+        secret_key=os.getenv("WEBMAIL_SECRET_KEY", "dev-only-change-in-env-0123456789abcdef"),
         session_ttl_seconds=int(os.getenv("WEBMAIL_SESSION_TTL_SECONDS", "3600")),
         log_level=os.getenv("WEBMAIL_LOG_LEVEL", "INFO").upper(),
         log_file=os.getenv("WEBMAIL_LOG_FILE", ""),
@@ -63,13 +64,17 @@ def load_settings() -> Settings:
         smtp_port=int(os.getenv("SMTP_PORT", "1025")),
         smtp_from_domain=os.getenv("SMTP_FROM_DOMAIN", "webmail.local"),
         otel_service_name=os.getenv("OTEL_SERVICE_NAME", "webmail-app"),
-        otel_exporter_endpoint=os.getenv(
-            "OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318"
-        ),
+        # Tracing is opt-in: Compose sets the collector endpoint explicitly, while
+        # local runs and tests default to no exporter to avoid noisy export retries.
+        otel_exporter_endpoint=os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
         enable_chaos_endpoints=(
             os.getenv("WEBMAIL_ENABLE_CHAOS_ENDPOINTS", "false").lower() == "true"
         ),
         chaos_token=os.getenv("WEBMAIL_CHAOS_TOKEN", "local-chaos-test-token"),
         seed_demo_data=os.getenv("WEBMAIL_SEED_DEMO_DATA", "true").lower() == "true",
         demo_user_password=os.getenv("DEMO_USER_PASSWORD", "WebmailTest!2026"),
+        app_version=os.getenv("APP_VERSION", "1.1.0"),
+        login_max_attempts=int(os.getenv("WEBMAIL_LOGIN_MAX_ATTEMPTS", "10")),
+        login_window_seconds=int(os.getenv("WEBMAIL_LOGIN_WINDOW_SECONDS", "300")),
+        login_lockout_seconds=int(os.getenv("WEBMAIL_LOGIN_LOCKOUT_SECONDS", "300")),
     )

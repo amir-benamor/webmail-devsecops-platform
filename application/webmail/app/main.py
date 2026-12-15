@@ -1,10 +1,10 @@
 import hmac
-import logging
 import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
@@ -17,6 +17,7 @@ from .auth import (
     SessionUser,
     create_session_token,
     generate_csrf_token,
+    hash_password,
     verify_csrf_token,
     verify_password,
     verify_session_token,
@@ -25,12 +26,14 @@ from .config import Settings, load_settings
 from .db import MailRepository
 from .logging_utils import configure_logging
 from .mail_service import dispatch_smtp_message
+from .rate_limit import LoginRateLimiter
 from .telemetry import (
     ACTIVE_SESSIONS,
     AUTH_ATTEMPTS_TOTAL,
     HTTP_ERRORS_TOTAL,
     HTTP_REQUEST_DURATION_SECONDS,
     HTTP_REQUESTS_TOTAL,
+    LOGIN_RATE_LIMITED_TOTAL,
     RUM_CLS_SCORE,
     RUM_FCP_SECONDS,
     RUM_INP_SECONDS,
@@ -46,6 +49,11 @@ BASE_DIR = Path(__file__).resolve().parent
 VALID_FOLDERS = ("inbox", "sent", "drafts", "trash")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 SESSION_COOKIE = "webmail_session"
+LOGIN_CSRF_COOKIE = "webmail_login_csrf"
+LOGIN_CSRF_TTL_SECONDS = 900
+# Verified against unknown accounts so failed logins take the same time
+# whether or not the email address exists (mitigates user enumeration).
+_DUMMY_PASSWORD_HASH = hash_password("timing-equalization-not-a-real-password")
 
 
 class SendMessageAPIRequest(BaseModel):
@@ -57,12 +65,12 @@ class SendMessageAPIRequest(BaseModel):
 class RumPayload(BaseModel):
     page: str = Field(default="/", max_length=128)
     source: str = Field(default="rum", pattern="^(rum|synthetic)$")
-    navigation_ms: Optional[float] = Field(default=None, ge=0, le=60000)
-    fcp_ms: Optional[float] = Field(default=None, ge=0, le=60000)
-    lcp_ms: Optional[float] = Field(default=None, ge=0, le=60000)
-    inp_ms: Optional[float] = Field(default=None, ge=0, le=30000)
-    cls: Optional[float] = Field(default=None, ge=0, le=10)
-    js_error: Optional[dict[str, str]] = None
+    navigation_ms: float | None = Field(default=None, ge=0, le=60000)
+    fcp_ms: float | None = Field(default=None, ge=0, le=60000)
+    lcp_ms: float | None = Field(default=None, ge=0, le=60000)
+    inp_ms: float | None = Field(default=None, ge=0, le=30000)
+    cls: float | None = Field(default=None, ge=0, le=10)
+    js_error: dict[str, str] | None = None
 
 
 def _route_template(request: Request) -> str:
@@ -85,7 +93,7 @@ def _format_timestamp(value: Any) -> str:
     return str(value)[:19]
 
 
-def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
+def create_app(custom_settings: Settings | None = None) -> FastAPI:
     settings = custom_settings or load_settings()
     logger = configure_logging(
         level=settings.log_level,
@@ -93,12 +101,19 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         log_file=settings.log_file,
     )
     repo = MailRepository(settings)
+    login_limiter = LoginRateLimiter(
+        max_attempts=settings.login_max_attempts,
+        window_seconds=settings.login_window_seconds,
+        lockout_seconds=settings.login_lockout_seconds,
+    )
     app_state: dict[str, Any] = {"force_unhealthy": False, "sessions_seen": set()}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         repo.init_schema()
-        logger.info("Webmail application initialized", extra={"extra_fields": {"env": settings.env}})
+        logger.info(
+            "Webmail application initialized", extra={"extra_fields": {"env": settings.env}}
+        )
         yield
 
     app = FastAPI(
@@ -111,6 +126,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.state.repo = repo
     app.state.app_state = app_state
+    app.state.login_limiter = login_limiter
 
     configure_telemetry(
         app=app,
@@ -124,7 +140,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
     templates.env.filters["format_timestamp"] = _format_timestamp
 
-    def get_current_user(request: Request) -> tuple[Optional[SessionUser], str]:
+    def get_current_user(request: Request) -> tuple[SessionUser | None, str]:
         token = request.cookies.get(SESSION_COOKIE, "")
         user = verify_session_token(token, settings.secret_key)
         return user, token
@@ -141,9 +157,9 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             HTTP_REQUESTS_TOTAL.labels(
                 method=request.method, route=route, status_code=status_str
             ).inc()
-            HTTP_REQUEST_DURATION_SECONDS.labels(
-                method=request.method, route=route
-            ).observe(elapsed)
+            HTTP_REQUEST_DURATION_SECONDS.labels(method=request.method, route=route).observe(
+                elapsed
+            )
             if response.status_code >= 400:
                 HTTP_ERRORS_TOTAL.labels(
                     method=request.method, route=route, status_code=status_str
@@ -165,10 +181,17 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self'; script-src 'self'; "
-            "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'"
+            "img-src 'self' data:; connect-src 'self'; form-action 'self'; "
+            "base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'"
         )
+        if settings.env == "production":
+            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         if not request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -183,7 +206,9 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         try:
             db_ok = repo.ping()
         except Exception as exc:
-            logger.error("Health check database failure", extra={"extra_fields": {"error": str(exc)}})
+            logger.error(
+                "Health check database failure", extra={"extra_fields": {"error": str(exc)}}
+            )
             return JSONResponse(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 content={"status": "unhealthy", "database": "unreachable"},
@@ -213,39 +238,97 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         target = "/inbox" if user else "/login"
         return RedirectResponse(url=target, status_code=status.HTTP_302_FOUND)
 
+    def _login_form_response(
+        request: Request,
+        error: str = "",
+        status_code: int = status.HTTP_200_OK,
+    ) -> Response:
+        """Render the sign-in form with a fresh double-submit CSRF token."""
+        csrf_token = secrets.token_hex(24)
+        response = templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": error, "page_name": "/login", "csrf_token": csrf_token},
+            status_code=status_code,
+        )
+        response.set_cookie(
+            key=LOGIN_CSRF_COOKIE,
+            value=csrf_token,
+            httponly=True,
+            samesite="lax",
+            secure=(settings.env == "production"),
+            max_age=LOGIN_CSRF_TTL_SECONDS,
+            path="/login",
+        )
+        return response
+
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request, error: str = "") -> Response:
         user, _ = get_current_user(request)
         if user:
             return RedirectResponse(url="/inbox", status_code=status.HTTP_302_FOUND)
-        return templates.TemplateResponse(
-            request=request,
-            name="login.html",
-            context={"error": error, "page_name": "/login"},
-        )
+        return _login_form_response(request, error=error)
 
     @app.post("/login")
     def login_submit(
         request: Request,
         email: str = Form(...),
         password: str = Form(...),
+        csrf_token: str = Form(""),
     ) -> Response:
+        cookie_csrf = request.cookies.get(LOGIN_CSRF_COOKIE, "")
+        if not csrf_token or not cookie_csrf or not hmac.compare_digest(csrf_token, cookie_csrf):
+            AUTH_ATTEMPTS_TOTAL.labels(result="csrf_rejected").inc()
+            logger.warning("Login form rejected due to missing or invalid CSRF token")
+            return _login_form_response(
+                request,
+                error="Your sign-in form expired. Please reload the page and try again.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+
         normalized_email = email.strip().lower()
+        client_ip = request.client.host if request.client else "unknown"
+        limiter_key = (client_ip, normalized_email)
+        retry_after = login_limiter.retry_after(limiter_key)
+        if retry_after > 0:
+            AUTH_ATTEMPTS_TOTAL.labels(result="rate_limited").inc()
+            LOGIN_RATE_LIMITED_TOTAL.inc()
+            logger.warning(
+                "Login attempt rejected by rate limiter",
+                extra={
+                    "extra_fields": {
+                        "email": normalized_email,
+                        "client_ip": client_ip,
+                        "retry_after_seconds": retry_after,
+                    }
+                },
+            )
+            throttled = _login_form_response(
+                request,
+                error="Too many failed sign-in attempts. Please try again later.",
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            throttled.headers["Retry-After"] = str(retry_after)
+            return throttled
+
         with traced_span("auth.login", {"user.domain": normalized_email.split("@")[-1]}):
             user_row = repo.get_user_by_email(normalized_email)
-            if not user_row or not verify_password(password, user_row["password_hash"]):
+            stored_hash = user_row["password_hash"] if user_row else _DUMMY_PASSWORD_HASH
+            password_valid = verify_password(password, stored_hash)
+            if not user_row or not password_valid:
+                login_limiter.record_failure(limiter_key)
                 AUTH_ATTEMPTS_TOTAL.labels(result="failure").inc()
                 logger.warning(
                     "Authentication failed",
                     extra={"extra_fields": {"email": normalized_email}},
                 )
-                return templates.TemplateResponse(
-                    request=request,
-                    name="login.html",
-                    context={"error": "Invalid email or password.", "page_name": "/login"},
+                return _login_form_response(
+                    request,
+                    error="Invalid email or password.",
                     status_code=status.HTTP_401_UNAUTHORIZED,
                 )
 
+            login_limiter.reset(limiter_key)
             token = create_session_token(
                 user_id=int(user_row["id"]),
                 email=user_row["email"],
@@ -261,6 +344,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
                 extra={"extra_fields": {"email": user_row["email"]}},
             )
             response = RedirectResponse(url="/inbox", status_code=status.HTTP_302_FOUND)
+            response.delete_cookie(LOGIN_CSRF_COOKIE, path="/login")
             response.set_cookie(
                 key=SESSION_COOKIE,
                 value=token,
@@ -402,9 +486,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         )
 
     @app.post("/messages/{message_id}/delete")
-    def delete_message(
-        request: Request, message_id: int, csrf_token: str = Form(...)
-    ) -> Response:
+    def delete_message(request: Request, message_id: int, csrf_token: str = Form(...)) -> Response:
         user, token = get_current_user(request)
         if not user:
             return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
@@ -417,9 +499,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         return RedirectResponse(url="/inbox", status_code=status.HTTP_302_FOUND)
 
     @app.post("/messages/{message_id}/restore")
-    def restore_message(
-        request: Request, message_id: int, csrf_token: str = Form(...)
-    ) -> Response:
+    def restore_message(request: Request, message_id: int, csrf_token: str = Form(...)) -> Response:
         user, token = get_current_user(request)
         if not user:
             return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
@@ -435,7 +515,9 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     def api_list_messages(request: Request, folder: str = "inbox", q: str = "") -> JSONResponse:
         user, _ = get_current_user(request)
         if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+            )
         if folder not in VALID_FOLDERS:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid folder")
         items = repo.list_messages(user.email, folder=folder, search=q)
@@ -447,11 +529,15 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     def api_send_message(request: Request, payload: SendMessageAPIRequest) -> JSONResponse:
         user, _ = get_current_user(request)
         if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+            )
         clean_recipient = _sanitize_header_input(payload.recipient).lower()
         clean_subject = _sanitize_header_input(payload.subject)
         if not EMAIL_RE.match(clean_recipient) or not clean_subject:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid recipient or subject")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid recipient or subject"
+            )
         msg_id = repo.store_sent_and_inbox(user.email, clean_recipient, clean_subject, payload.body)
         relayed = dispatch_smtp_message(
             settings, user.email, clean_recipient, clean_subject, payload.body

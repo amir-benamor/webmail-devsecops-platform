@@ -1,3 +1,5 @@
+name: webmail-devsecops-platform
+
 networks:
   platform-net:
     driver: bridge
@@ -69,6 +71,8 @@ services:
     build:
       context: ./application/webmail
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-1.1.0}
     image: webmail-app:local
     container_name: webmail-app
     restart: unless-stopped
@@ -78,8 +82,12 @@ services:
       WEBMAIL_ENV: ${WEBMAIL_ENV:-development}
       WEBMAIL_HOST: 0.0.0.0
       WEBMAIL_PORT: 8000
+      APP_VERSION: ${APP_VERSION:-1.1.0}
       WEBMAIL_SECRET_KEY: ${WEBMAIL_SECRET_KEY:-replace-with-random-64-char-hex-secret-for-local-testing}
       WEBMAIL_SESSION_TTL_SECONDS: ${WEBMAIL_SESSION_TTL_SECONDS:-3600}
+      WEBMAIL_LOGIN_MAX_ATTEMPTS: ${WEBMAIL_LOGIN_MAX_ATTEMPTS:-10}
+      WEBMAIL_LOGIN_WINDOW_SECONDS: ${WEBMAIL_LOGIN_WINDOW_SECONDS:-300}
+      WEBMAIL_LOGIN_LOCKOUT_SECONDS: ${WEBMAIL_LOGIN_LOCKOUT_SECONDS:-300}
       WEBMAIL_LOG_LEVEL: ${WEBMAIL_LOG_LEVEL:-INFO}
       WEBMAIL_LOG_FILE: /var/log/webmail/app.log
       WEBMAIL_DB_BACKEND: postgres
@@ -96,8 +104,18 @@ services:
       WEBMAIL_ENABLE_CHAOS_ENDPOINTS: ${WEBMAIL_ENABLE_CHAOS_ENDPOINTS:-false}
       WEBMAIL_CHAOS_TOKEN: ${WEBMAIL_CHAOS_TOKEN:-local-chaos-test-token}
       WEBMAIL_SEED_DEMO_DATA: ${WEBMAIL_SEED_DEMO_DATA:-true}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-WebmailTest!2026}
     volumes:
       - webmail-logs:/var/log/webmail
+    # Container hardening: no Linux capabilities, no privilege escalation and an
+    # immutable root filesystem (only /tmp and the log volume are writable).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
